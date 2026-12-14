@@ -1,0 +1,6 @@
+# Local-only recordings; see assets/THIRD_PARTY_NOTICES.md.
+assets/music/bgm1.mp3 export-ignore
+assets/music/bgm2.mp3 export-ignore
+assets/music/bgm3.mp3 export-ignore
+assets/music/disc_circus.mp3 export-ignore
+assets/sounds/totem.mp3 export-ignore

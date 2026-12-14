@@ -51,6 +51,12 @@ public sealed partial class WorldRenderer : IDisposable {
                     float ph = p.x * 0.45 + p.z * 0.37 + p.y * 0.21;
                     p.x += sin(time * 1.7 + ph) * 0.028 * windStrength;
                     p.z += cos(time * 1.3 + ph * 1.27) * 0.028 * windStrength;
+                } else if (mat == 246) {
+                    // Все вершины растения изгибаются непрерывно, основание остаётся на месте.
+                    float ph = floor(p.x) * 0.9 + floor(p.z) * 1.37;
+                    float bend = pow(fract(p.y), 2.0) * windStrength;
+                    p.x += sin(time * 2.1 + ph) * 0.045 * bend;
+                    p.z += cos(time * 1.9 + ph) * 0.031 * bend;
                 } else if (mat == 253 && fract(p.y) > 0.5) {
                     // Трава/цветы: качается только верх стебля
                     float ph = floor(p.x) * 0.9 + floor(p.z) * 1.37;
@@ -108,6 +114,7 @@ public sealed partial class WorldRenderer : IDisposable {
 
         const int M_LEAVES = 254;
         const int M_PLANT = 253;
+        const int M_CROP = 246;
         const int M_WATER = 252;
         const int M_LAVA = 251;
         const int M_PORTAL = 250;
@@ -175,7 +182,10 @@ public sealed partial class WorldRenderer : IDisposable {
         }
 
         void main() {
-            vec4 texelColor = texture(texture0, fragTexCoord);
+            // У граней посевов UV постоянны: берём точный цвет без анизотропной фильтрации.
+            vec4 texelColor = fragMat == M_CROP
+                ? texelFetch(texture0, ivec2(fragTexCoord * vec2(textureSize(texture0, 0))), 0)
+                : texture(texture0, fragTexCoord);
             if (texelColor.a < 0.05) discard;
 
             float sky = fragColor.r;       // чистый свет неба [0..1]
@@ -198,7 +208,7 @@ public sealed partial class WorldRenderer : IDisposable {
             }
 
             bool isPlant = fragMat == M_PLANT || fragMat == M_FIRE;
-            bool foliage = isPlant || fragMat == M_LEAVES;
+            bool foliage = isPlant || fragMat == M_LEAVES || fragMat == M_CROP;
 
             // ── Рассеянный свет неба (полусфера) ──
             float skyL = pow(sky, 1.4);

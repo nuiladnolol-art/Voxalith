@@ -9,10 +9,11 @@
     <UseWindowsForms>true</UseWindowsForms>
     <CodePage>65001</CodePage>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.2.0-alpha</Version>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="payload.zip" Condition="Exists('payload.zip')" />
+    <EmbeddedResource Include="$(LauncherPayload)" LogicalName="Voxalith.Installer.payload.zip"
+                      Condition="'$(LauncherPayload)' != ''" />
     <Compile Include="..\..\src\Voxalith.Shared\PackageSecurity.cs" Link="PackageSecurity.cs" />
   </ItemGroup>
 </Project>

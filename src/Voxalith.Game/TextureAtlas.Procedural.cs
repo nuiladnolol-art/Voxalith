@@ -1461,6 +1461,7 @@ public static partial class TextureAtlas {
             }
         }
 
+        CropModels.PaintPalette(ref image);
         return image;
     }
 }

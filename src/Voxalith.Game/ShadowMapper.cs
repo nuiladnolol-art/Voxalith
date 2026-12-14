@@ -15,10 +15,13 @@ public sealed class ShadowMapper : IDisposable {
         #version 330
         in vec3 vertexPosition;
         in vec2 vertexTexCoord;
+        in vec4 vertexColor;
+        flat out int fragMat;
         uniform mat4 mvp;
         out vec2 fragTexCoord;
         void main() {
             fragTexCoord = vertexTexCoord;
+            fragMat = int(vertexColor.a * 255.0 + 0.5);
             gl_Position = mvp * vec4(vertexPosition, 1.0);
         }
         """;
@@ -26,10 +29,11 @@ public sealed class ShadowMapper : IDisposable {
     private const string DepthFs = """
         #version 330
         in vec2 fragTexCoord;
+        flat in int fragMat;
         uniform sampler2D texture0;
         out vec4 finalColor;
         void main() {
-            if (texture(texture0, fragTexCoord).a < 0.5) discard; // прорези в листве
+            if (fragMat != 246 && texture(texture0, fragTexCoord).a < 0.5) discard; // прорези в листве
             finalColor = vec4(1.0);
         }
         """;

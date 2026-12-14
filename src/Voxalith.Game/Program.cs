@@ -1,4 +1,5 @@
 ﻿using Raylib_cs;
+using Voxalith.Shared;
 using Voxalith.Core.Inventory;
 using Voxalith.Core.World;
 
@@ -19,7 +20,7 @@ public static class Program {
             var v = asm.GetName().Version;
             if (v != null) return $"{v.Major}.{v.Minor}.{v.Build}";
         } catch { }
-        return "1.0.4";
+        return "1.2.0-alpha";
     }
 
     // Кольцевой буфер диагностики в памяти: кадр больше НЕ пишет на диск
@@ -52,7 +53,7 @@ public static class Program {
     /// </summary>
     private static void TakeGameScreenshot(GameSession session) {
         try {
-            string dir = Path.Combine(SaveSystem.SaveDirectory, "..", "screenshots");
+            string dir = UserDataPaths.Current.Screenshots;
             Directory.CreateDirectory(dir);
             string file = Path.Combine(dir, $"screenshot_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.png");
             Raylib.TakeScreenshot(file);
@@ -92,12 +93,13 @@ public static class Program {
             for (int i = 0; i < args.Length; i++) {
                 if (args[i] == "--username" && i + 1 < args.Length) PlayerName = args[i + 1];
                 if (args[i] == "--fullscreen") startFullscreen = true;
+                if (args[i] == "--windowed") startFullscreen = false;
                 if (args[i] == "--width" && i + 1 < args.Length) int.TryParse(args[i + 1], out launchWidth);
                 if (args[i] == "--height" && i + 1 < args.Length) int.TryParse(args[i + 1], out launchHeight);
             }
-            // Fallback: \u0447\u0438\u0442\u0430\u0435\u043c launcher.json, \u0435\u0441\u043b\u0438 \u0430\u0440\u0433\u0443\u043c\u0435\u043d\u0442\u044b \u043d\u0435 \u043f\u0435\u0440\u0435\u0434\u0430\u043d\u044b
-            if (!args.Any(a => a == "--username" || a == "--fullscreen")) {
-                string configPath = Path.Combine(SaveSystem.SaveDirectory, "launcher.json");
+            // Запуск без лаунчера: учитываем его профиль, сохраняя настройку окна самой игры.
+            if (!args.Any(a => a is "--username" or "--fullscreen" or "--windowed")) {
+                string configPath = UserDataPaths.Current.ConfigToRead();
                 if (File.Exists(configPath)) {
                     try {
                         using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(configPath));

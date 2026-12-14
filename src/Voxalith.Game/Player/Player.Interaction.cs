@@ -49,31 +49,8 @@ public sealed partial class Player {
 
         if (canHarvest) {
             int dropCount = block.DropItemCount;
-            if (block.Id == GameData.BWheatCrop.Id) {
-                int stage = oldVox.SubGridLayerMask; // 0..3
-                if (stage >= 3) {
-                    world.SpawnPickup(GameData.WheatItem.Id, 1, pos);
-                    int seedCount = DropRng.Next(1, 4);
-                    world.SpawnPickup(GameData.WheatSeedsItem.Id, seedCount, pos);
-                } else {
-                    world.SpawnPickup(GameData.WheatSeedsItem.Id, 1, pos);
-                }
-            } else if (block.Id == GameData.BCarrotCrop.Id) {
-                int stage = oldVox.SubGridLayerMask;
-                if (stage >= 3) {
-                    int count = DropRng.Next(2, 5);
-                    world.SpawnPickup(GameData.CarrotItem.Id, count, pos);
-                } else {
-                    world.SpawnPickup(GameData.CarrotItem.Id, 1, pos);
-                }
-            } else if (block.Id == GameData.BPotatoCrop.Id) {
-                int stage = oldVox.SubGridLayerMask;
-                if (stage >= 3) {
-                    int count = DropRng.Next(2, 5);
-                    world.SpawnPickup(GameData.PotatoItem.Id, count, pos);
-                } else {
-                    world.SpawnPickup(GameData.PotatoItem.Id, 1, pos);
-                }
+            if (Crops.KindOf(oldVox.TypeId) != CropKind.None) {
+                Crops.Drop(world, pos, oldVox, replant: false);
             } else if (block.Id == GameData.BTallGrass.Id) {
                 double roll = DropRng.NextDouble();
                 if (roll < 0.25) {

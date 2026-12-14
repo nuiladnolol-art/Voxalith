@@ -73,7 +73,8 @@ public enum PacketType : byte {
     BossSync = 29,
     BlockReject = 30,
     RequestFurnace = 31,
-    InventoryAction = 32
+    InventoryAction = 32,
+    HarvestCrop = 33
 }
 
 public enum InventoryActionType : byte {
@@ -207,6 +208,12 @@ public static class NetworkProtocol {
             w.Write(attackerId);
             w.Write(targetId);
             w.Write(damage);
+        });
+
+    public static byte[] WriteHarvestCrop(Vec3i cell, Dimension dimension) =>
+        BuildPacket(PacketType.HarvestCrop, w => {
+            w.Write(cell.X); w.Write(cell.Y); w.Write(cell.Z);
+            w.Write((byte)dimension);
         });
 
     public static byte[] WriteBlockChange(int x, int y, int z, ushort blockTypeId, byte subGridMask, bool isBreak, byte dimension = 0) =>

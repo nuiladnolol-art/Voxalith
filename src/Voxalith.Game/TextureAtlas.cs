@@ -64,7 +64,7 @@ public static partial class TextureAtlas {
                      TPotatoCrop0 = 186, TPotatoCrop1 = 187, TPotatoCrop2 = 188, TPotatoCrop3 = 189,
                      THeartParticle = 190, TFire = 191,
                      TRawChicken = 192, TCookedChicken = 193, TEgg = 194,
-                     TJukeboxTop = 195, TJukeboxSide = 196;
+                     TJukeboxTop = 195, TJukeboxSide = 196, TCropPalette = 197;
 
     public record struct BlockFaceTiles(byte PosX, byte NegX, byte PosY, byte NegY, byte PosZ, byte NegZ);
 

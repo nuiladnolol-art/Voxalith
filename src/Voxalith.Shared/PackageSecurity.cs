@@ -14,6 +14,8 @@ internal static class PackageSecurity {
     public static (Version Core, string Pre) ParseSemVer(string? tag) {
         if (string.IsNullOrWhiteSpace(tag)) return (new Version(0, 0, 0), "");
         string clean = tag.Trim().TrimStart('v', 'V');
+        int metadata = clean.IndexOf('+');
+        if (metadata >= 0) clean = clean[..metadata];
         int dash = clean.IndexOf('-');
         string coreStr = dash >= 0 ? clean[..dash] : clean;
         string pre = dash >= 0 ? clean[(dash + 1)..] : "";
@@ -32,7 +34,20 @@ internal static class PackageSecurity {
         if (string.IsNullOrEmpty(pa.Pre) && string.IsNullOrEmpty(pb.Pre)) return 0;
         if (string.IsNullOrEmpty(pa.Pre)) return 1;
         if (string.IsNullOrEmpty(pb.Pre)) return -1;
-        return string.Compare(pa.Pre, pb.Pre, StringComparison.OrdinalIgnoreCase);
+        // SemVer 2.0 §11: compare individual identifiers. Numeric identifiers
+        // precede text and may exceed an Int32 (e.g. long CI build counters).
+        var left = pa.Pre.Split('.');
+        var right = pb.Pre.Split('.');
+        for (int i = 0; i < Math.Min(left.Length, right.Length); ++i) {
+            string x = left[i], y = right[i];
+            if (x == y) continue;
+            bool nx = x.Length > 0 && x.All(char.IsAsciiDigit);
+            bool ny = y.Length > 0 && y.All(char.IsAsciiDigit);
+            if (nx != ny) return nx ? -1 : 1;
+            if (nx && x.Length != y.Length) return x.Length.CompareTo(y.Length);
+            return string.CompareOrdinal(x, y);
+        }
+        return left.Length.CompareTo(right.Length);
     }
 
     public static bool IsNewerVersion(string? latestTag, string? currentVer) {
@@ -41,6 +56,21 @@ internal static class PackageSecurity {
         } catch {
             return false;
         }
+    }
+
+    // Release pages may also contain art, sources and documentation. Do not
+    // treat the last ZIP in the list as a game. Preserve legacy VoxelFrame names.
+    public static bool IsGameArchive(string name, string tag) {
+        var comparison = StringComparison.OrdinalIgnoreCase;
+        if (string.IsNullOrWhiteSpace(tag) || !name.EndsWith(".zip", comparison)) return false;
+        int dash = name.IndexOf('-');
+        if (dash < 0 || !(name[..dash].Equals("Voxalith", comparison) ||
+                          name[..dash].Equals("VoxelFrame", comparison))) return false;
+        string part = name[(dash + 1)..^4];
+        const string suffix = "-win-x64";
+        if (part.Equals("win-x64", comparison)) return true;
+        if (part.EndsWith(suffix, comparison)) part = part[..^suffix.Length];
+        return part.TrimStart('v', 'V').Equals(tag.TrimStart('v', 'V'), comparison);
     }
 
     public static string SanitizeTagComponent(string? tag) {

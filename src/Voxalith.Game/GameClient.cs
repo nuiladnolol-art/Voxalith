@@ -132,6 +132,8 @@ public sealed class GameClient : IDisposable {
 
     private sealed class ClientWorldNetworkSink(GameClient client) : IWorldNetworkSink {
         public bool IsRemoteClient => true;
+        public void RequestHarvest(Vec3i pos, Dimension dimension) =>
+            client.SendPacket(NetworkProtocol.WriteHarvestCrop(pos, dimension));
         public void OnBlockChanged(Vec3i pos, ushort typeId, byte mask, bool isBreak, Dimension dimension) =>
             client.SendBlockChange(pos.X, pos.Y, pos.Z, typeId, mask, isBreak, (byte)dimension);
     }

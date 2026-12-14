@@ -2,6 +2,8 @@
 
 Независимая авторская воксельная игра с гладкой воксельной эстетикой (Flat / Smooth Voxel), собственным лором и процедурной генерацией.
 
+[Новые модели и механика сбора урожая](docs/fieldcraft.md) · [Версии для Windows](https://github.com/nuiladnolol-art/Voxalith/releases)
+
 ## Требования
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (Windows x64)
 
@@ -31,11 +33,10 @@ dotnet run --project src/Voxalith.Game/Voxalith.Game.csproj -c Release -- --smok
 ## Сборка релиза и инсталлятора
 
 ```powershell
-./build-release.ps1 -Version v1.1.0-alpha
-./build-installer.ps1 -Version v1.1.0-alpha
+./build-release.ps1 -Version v1.2.0-alpha
+./build-installer.ps1 -Version v1.2.0-alpha
 ```
-https://github.com/nuiladnolol-art/Voxalith/releases
-
+Релизный пакет не содержит пять записей с неподтверждёнными условиями распространения. Без них фоновая музыка не играет, тотем использует синтезированный звук, а попытка воспроизведения пластинки не расходует предмет.
 
 ## Участие и лицензия
 

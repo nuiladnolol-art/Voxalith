@@ -8,7 +8,7 @@
     <AssemblyName>Voxalith.Core</AssemblyName>
     <RootNamespace>Voxalith.Core</RootNamespace>
     <CodePage>65001</CodePage>
-    <Version>1.1.0</Version>
+    <Version>1.2.0-alpha</Version>
   </PropertyGroup>
 
 </Project>

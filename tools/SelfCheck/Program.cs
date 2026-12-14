@@ -36,6 +36,7 @@ internal static class Program {
         Test_WorldGrid_NegativeCoords();
         Test_Security_PathSafetySemVerAndZipSlip();
         Test_Noise_And_ProtocolFraming();
+        TestUserDataPaths();
 
         Console.WriteLine($"\n{_passed} passed, {_failed} failed.");
         if (_failed > 0) Environment.Exit(1);
@@ -44,6 +45,31 @@ internal static class Program {
     private static void Check(bool condition, string what) {
         Console.WriteLine($"    {(condition ? "PASS" : "FAIL")}  {what}");
         if (condition) _passed++; else _failed++;
+    }
+
+    private static void TestUserDataPaths() {
+        Console.WriteLine("[9] Shared game / launcher data paths");
+        var temp = Directory.CreateTempSubdirectory("vox-paths-");
+        try {
+            var paths = new UserDataPaths(temp.FullName);
+            string install = Path.Combine(temp.FullName, "installation");
+            string old = Path.Combine(install, "saves", "launcher.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(old)!);
+            File.WriteAllText(old, "{}");
+            Directory.CreateDirectory(paths.LegacySaves);
+            Check(paths.SavesToOpen == paths.LegacySaves && !Directory.Exists(paths.Saves),
+                  "opening saves before first launch preserves legacy migration");
+            Check(paths.ConfigToRead(install) == old, "legacy launcher profile is still readable");
+            Directory.CreateDirectory(paths.Root);
+            File.WriteAllText(paths.LauncherConfig, "{}");
+            Check(paths.ConfigToRead(install) == paths.ConfigToRead() && paths.ConfigToRead() == paths.LauncherConfig &&
+                  !Directory.Exists(paths.Saves), "game and launcher share a profile without pre-creating saves");
+            Directory.CreateDirectory(paths.Saves);
+            Check(paths.SavesToOpen == paths.Saves && paths.Screenshots == Path.Combine(paths.Root, "screenshots"),
+                  "launcher shortcuts point to game directories after migration");
+        } finally {
+            temp.Delete(true);
+        }
     }
 
     private static void Test_Container_BasicOperations() {
@@ -175,11 +201,22 @@ internal static class Program {
         Check(!PathSafety.IsPathInsideDirectory(siblingDir, rootDir), "sibling prefix attack blocked");
         Check(!PathSafety.TryResolveInsideDirectory(rootDir, "../escape.txt", out _), "relative escape blocked");
 
+        Check(PackageSecurity.IsGameArchive("Voxalith-v1.2.0-alpha-win-x64.zip", "v1.2.0-alpha") &&
+              PackageSecurity.IsGameArchive("VoxelFrame-1.0.4.zip", "v1.0.4"), "Windows and legacy game archives");
+        Check(!PackageSecurity.IsGameArchive("Voxalith-Source-v1.2.0-alpha.zip", "v1.2.0-alpha") &&
+              !PackageSecurity.IsGameArchive("Voxalith-v1.1.1-alpha-win-x64.zip", "v1.2.0-alpha") &&
+              !PackageSecurity.IsGameArchive("models.zip", "v1.2.0-alpha"), "do not install source, art or another tag");
+
         // SemVer pre-release comparison
         Check(PackageSecurity.IsNewerVersion("v1.1.0", "v1.1.0-alpha"), "release v1.1.0 > pre-release v1.1.0-alpha");
         Check(PackageSecurity.IsNewerVersion("v1.1.0-beta", "v1.1.0-alpha"), "v1.1.0-beta > v1.1.0-alpha");
         Check(!PackageSecurity.IsNewerVersion("v1.1.0-alpha", "v1.1.0"), "pre-release v1.1.0-alpha is NOT newer than release");
         Check(PackageSecurity.CompareVersions("v1.2.0-alpha", "v1.1.9") > 0, "v1.2.0-alpha > v1.1.9");
+        Check(PackageSecurity.IsNewerVersion("v1.2.0-alpha.10", "1.2.0-alpha.2"), "numeric alpha.10 > alpha.2");
+        Check(PackageSecurity.CompareVersions("1.2.0+abc", "v1.2.0+build-123") == 0 &&
+              PackageSecurity.CompareVersions("v1.2.0-rc.5+a", "1.2.0-rc.5+b") == 0, "build metadata is ignored");
+        Check(PackageSecurity.IsNewerVersion("v1.2.0-alpha.x", "1.2.0-alpha.987654321012345678901") &&
+              PackageSecurity.IsNewerVersion("v1.2.0-alpha.1", "1.2.0-alpha"), "numeric, text and prefix ordering");
         Check(PackageSecurity.SanitizeTagComponent("../bad/tag") == "" &&
               PackageSecurity.SanitizeTagComponent("v1.1.0-alpha") == "v1.1.0-alpha",
               "SanitizeTagComponent validates release tags");

@@ -28,6 +28,18 @@ public static class Hud {
 
     public static bool ShowDebugInfo = false;
 
+    private static void DrawCropHint(int cx, int y, byte stage, bool harvest) {
+        var accent = stage == Crops.Ripe ? new Color(255, 218, 117, 255) : new Color(170, 222, 121, 255);
+        const string action = "ПКМ: собрать и посадить";
+        float width = harvest ? Fonts.Measure(action, 15) + 24 : 68;
+        Raylib.DrawRectangleRounded(new Rectangle(cx - width / 2, y, width, harvest ? 38 : 16),
+                                    .37f, 4, new Color(22, 30, 26, 207));
+        for (int i = 0; i <= Crops.Ripe; ++i)
+            Raylib.DrawRectangle(cx - 26 + i * 14, y + 6, 11, 4,
+                                 i <= stage ? accent : new Color(98, 105, 93, 220));
+        if (harvest) Fonts.DrawShadowed(action, cx - width / 2 + 12, y + 15, 15, accent, 1);
+    }
+
     public static void Draw(GameSession session, float dt) {
         int w = Ui.Vw, h = Ui.Vh;
         var player = session.Player;
@@ -36,8 +48,15 @@ public static class Hud {
         int cx = w / 2, cy = h / 2;
         bool isInteractable = false;
         if (session.HasTarget) {
-            ushort tbId = session.World.GetVoxel(session.TargetBlock).TypeId;
-            isInteractable = tbId == GameData.BWorkbench.Id || tbId == GameData.BFurnace.Id ||
+            var target = session.World.GetVoxel(session.TargetBlock);
+            ushort tbId = target.TypeId;
+            bool harvest = false;
+            if (Crops.KindOf(tbId) != CropKind.None && session.Ui == UiState.Playing && session.TitleTimer <= 0) {
+                harvest = Crops.Ready(session.World, session.TargetBlock, target)
+                       && session.GameMode == GameMode.Survival && player.SelectedItem == null;
+                DrawCropHint(cx, cy + 26, target.SubGridLayerMask, harvest);
+            }
+            isInteractable = harvest || tbId == GameData.BWorkbench.Id || tbId == GameData.BFurnace.Id ||
                              tbId == GameData.BChest.Id || tbId == GameData.BBed.Id ||
                              tbId == GameData.BBedHead.Id || GameData.IsDoor(tbId);
         }
