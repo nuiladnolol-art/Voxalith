@@ -784,7 +784,11 @@ public sealed partial class Player {
             // Проверка ПКМ на верстак / печку / сундук / кровать
             if (wantUse && input.UsePressed && session.HasTarget) {
                 var targetVox = world.GetVoxel(session.TargetBlock);
-                if (targetVox.TypeId == GameData.BWorkbench.Id) {
+                if (Crops.TryHarvest(world, session.TargetBlock, session.GameMode, SelectedItem == null)) {
+                    SwingMarker = AttackCooldown;
+                    if (world.NetworkSink?.IsRemoteClient != true) SoundSystem.PlayDig(targetVox.TypeId);
+                    wantUse = false;
+                } else if (targetVox.TypeId == GameData.BWorkbench.Id) {
                     session.Ui = UiState.Workbench;
                     wantUse = false;
                 } else if (targetVox.TypeId == GameData.BFurnace.Id) {
@@ -824,12 +828,15 @@ public sealed partial class Player {
                         // Если в руках пластинка — вставляем её в проигрыватель
                         var held = SelectedEntry?.Item.Definition;
                         if (held != null && held.Id == GameData.MusicDiscItem.Id) {
-                            if (session.GameMode == GameMode.Creative || TryConsumeSelected(held, 1, session)) {
+                            if (!SoundSystem.PlayDisc()) {
+                                session.ShowActionbar("§7Не удалось воспроизвести пластинку", 3.5f);
+                            } else if (session.GameMode == GameMode.Creative || TryConsumeSelected(held, 1, session)) {
                                 targetVox.SubGridLayerMask = 1;
                                 world.SetVoxelRaw(session.TargetBlock, in targetVox);
-                                SoundSystem.PlayDisc("disc_circus");
                                 world.SpawnCrit(new Vector3(session.TargetBlock.X + 0.5f, session.TargetBlock.Y + 1.1f, session.TargetBlock.Z + 0.5f), 10);
-                                session.ShowActionbar("§e♪ Сейчас играет: The Amazing Digital Circus - The One Who's Running the Show [8-Bit Remix] ♪", 5.0f);
+                                session.ShowActionbar("§e♪ Играет пластинка ♪", 5.0f);
+                            } else {
+                                SoundSystem.StopDisc();
                             }
                         }
                     }

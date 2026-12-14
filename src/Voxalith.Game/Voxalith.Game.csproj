@@ -9,17 +9,30 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <CodePage>65001</CodePage>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.2.0-alpha</Version>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\..\src\Voxalith.Shared\UserDataPaths.cs" Link="UserDataPaths.cs" />
     <ProjectReference Include="..\Voxalith.Core\Voxalith.Core.csproj" />
     <PackageReference Include="Raylib-cs" Version="7.0.0" GeneratePathProperty="true" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\models\*.rig">
+      <LogicalName>Voxalith.Models.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
     <Content Include="..\..\assets\**\*">
       <Link>assets\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- Local-only recordings: preserve development copies, omit from dotnet publish. -->
+    <Content Update="..\..\assets\music\bgm1.mp3;
+                     ..\..\assets\music\bgm2.mp3;
+                     ..\..\assets\music\bgm3.mp3;
+                     ..\..\assets\music\disc_circus.mp3;
+                     ..\..\assets\sounds\totem.mp3">
+      <CopyToPublishDirectory>Never</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\LICENSE" Link="LICENSE" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="CopyNativeRaylib" AfterTargets="Build">
     <PropertyGroup>

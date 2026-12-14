@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (e.g. v1.1.0-alpha)'
+        description: 'Release version tag (e.g. v1.2.0-alpha)'
         required: true
-        default: 'v1.1.0-alpha'
+        default: 'v1.2.0-alpha'
 
 permissions:
   contents: write
@@ -31,26 +31,33 @@ jobs:
       - name: Run Automated Tests
         shell: powershell
         run: |
-          dotnet run --project tools/SelfCheck/SelfCheck.csproj
-          dotnet run --project src/Voxalith.Game/Voxalith.Game.csproj -- --smoke
+          dotnet run --project tools/SelfCheck/SelfCheck.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw "SelfCheck failed" }
+          dotnet run --project src/Voxalith.Game/Voxalith.Game.csproj -c Release -- --smoke
+          if ($LASTEXITCODE -ne 0) { throw "Game smoke tests failed" }
 
       - name: Determine Version Tag
         id: vars
+        shell: pwsh
+        env:
+          MANUAL_TAG: ${{ inputs.version }}
         run: |
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $tag = "${{ github.event.inputs.version }}"
-          } else {
-            $tag = "${{ github.ref_name }}"
-          }
-          echo "tag=$tag" >> $env:GITHUB_OUTPUT
-        shell: powershell
+          $tag = if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") { $env:MANUAL_TAG } else { $env:GITHUB_REF_NAME }
+          if ($tag -cnotmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Invalid version tag" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
 
       - name: Build and Package Release
         shell: powershell
+        env:
+          RELEASE_TAG: ${{ steps.vars.outputs.tag }}
         run: |
-          $tag = "${{ steps.vars.outputs.tag }}"
-          ./build-release.ps1 -Version $tag
-          ./build-installer.ps1 -Version $tag
+          ./build-release.ps1 -Version $env:RELEASE_TAG
+          ./build-installer.ps1 -Version $env:RELEASE_TAG
+          $sums = Get-Content -LiteralPath dist/SHA256SUMS.txt
+          foreach ($name in @("Voxalith-$env:RELEASE_TAG-win-x64.zip", "Voxalith-Setup.exe", "Voxalith-Setup-$env:RELEASE_TAG.exe")) {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/$name").Hash.ToLowerInvariant()
+            if ($sums -notcontains "$hash  $name") { throw "Checksum mismatch: $name" }
+          }
 
       - name: Upload GitHub Release
         uses: softprops/action-gh-release@v2
@@ -60,9 +67,11 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            dist/*.zip
-            dist/*.exe
+            dist/Voxalith-${{ steps.vars.outputs.tag }}-win-x64.zip
+            dist/Voxalith-Setup.exe
+            dist/Voxalith-Setup-${{ steps.vars.outputs.tag }}.exe
             dist/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

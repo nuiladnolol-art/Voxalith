@@ -1,5 +1,6 @@
 ﻿using System.Runtime.InteropServices;
 using Raylib_cs;
+using System.Numerics;
 using Voxalith.Core;
 using Voxalith.Core.World;
 
@@ -16,6 +17,7 @@ namespace Voxalith.Game;
 
     /// <summary>Коды материалов в альфа-канале цвета вершины (читает шейдер мира).</summary>
     public static class Mat {
+        public const byte Crop = 246;
         public const byte Solid = 255;
         public const byte Leaves = 254;
         public const byte Plant = 253;     // крестовые растения: трава, цветы, посевы
@@ -129,6 +131,31 @@ namespace Voxalith.Game;
                     var block = GameData.GetBlock(v.TypeId);
                     bool isFluid = v.TypeId == GameData.BWater.Id || v.TypeId == GameData.BLava.Id;
                     bool isWater = v.TypeId == GameData.BWater.Id;
+                    var crop = Crops.KindOf(v.TypeId);
+                    if (crop != CropKind.None && SaveSystem.FancyGraphics) {
+                        if (pass == 1) continue;
+                        int wx = gc.Coord.X * Chunk.SizeX + lx, wz = gc.Coord.Z * Chunk.SizeZ + lz;
+                        var origin = new Vector3(wx, gc.Coord.Y * Chunk.SizeY + ly, wz);
+                        var (sun, blockL) = GetFaceLight(neighbors, gc, lx, ly, lz, 0, 0, 0);
+                        var faces = CropModels.Get(crop, v.SubGridLayerMask, wx, wz);
+                        if (verts.Count / 3 + faces.Length * 4 > MaxVertices) Flush();
+                        foreach (ref readonly var face in faces.AsSpan()) {
+                            int start = verts.Count / 3;
+                            CropVertex(face.A, face); CropVertex(face.B, face);
+                            CropVertex(face.C, face); CropVertex(face.D, face);
+                            indices.Add((ushort)start); indices.Add((ushort)(start + 1)); indices.Add((ushort)(start + 2));
+                            indices.Add((ushort)start); indices.Add((ushort)(start + 2)); indices.Add((ushort)(start + 3));
+                        }
+                        void CropVertex(Vector3 local, in CropModels.Surface face) {
+                            var p = origin + local;
+                            verts.Add(p.X); verts.Add(p.Y); verts.Add(p.Z);
+                            norms.Add(face.Normal.X); norms.Add(face.Normal.Y); norms.Add(face.Normal.Z);
+                            uvs.Add(face.Uv.X); uvs.Add(face.Uv.Y);
+                            cols.Add((byte)(255 * sun)); cols.Add((byte)(255 * blockL));
+                            cols.Add((byte)(185 + 70 * Math.Clamp(local.Y * 2, 0, 1))); cols.Add(Mat.Crop);
+                        }
+                        continue;
+                    }
                     bool isFoliage = v.TypeId == GameData.BTallGrass.Id || v.TypeId == GameData.BWheatCrop.Id ||
                                      v.TypeId == GameData.BSapling.Id || v.TypeId == GameData.BRedFlower.Id ||
                                      v.TypeId == GameData.BYellowFlower.Id || v.TypeId == GameData.BCarrotCrop.Id ||

@@ -1239,7 +1239,8 @@ public sealed partial class GameWorld : IDisposable {
             var below = pos + new Vec3i(0, -1, 0);
             var belowVox = GetVoxel(below);
 
-            if (vox.TypeId == GameData.BWheatCrop.Id || vox.TypeId == GameData.BCarrotCrop.Id || vox.TypeId == GameData.BPotatoCrop.Id) {
+            if (Crops.KindOf(vox.TypeId) != CropKind.None) {
+                if (IsRemoteClient) continue; // рост синхронизируется с владельцем мира
                 if (belowVox.TypeId != GameData.BFarmland.Id) {
                     // Без грядки посев ломается и падает
                     SetBlock(pos, 0);
@@ -1258,9 +1259,8 @@ public sealed partial class GameWorld : IDisposable {
                 double growthChance = hydrated ? 0.08 : 0.03; // ~18с на стадию с водой, ~50с без воды
                 if (_random.NextDouble() < growthChance) {
                     int currentStage = vox.SubGridLayerMask; // 0..3
-                    if (currentStage < 3) {
-                        var blk = vox.TypeId == GameData.BWheatCrop.Id ? GameData.BWheatCrop :
-                                  vox.TypeId == GameData.BCarrotCrop.Id ? GameData.BCarrotCrop : GameData.BPotatoCrop;
+                    if (currentStage < Crops.Ripe) {
+                        var blk = GameData.GetBlock(vox.TypeId);
                         var newVox = MakePlacedVoxel(blk);
                         newVox.SubGridLayerMask = (byte)(currentStage + 1);
                         SetVoxelRaw(pos, in newVox);

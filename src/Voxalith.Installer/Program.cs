@@ -78,7 +78,7 @@ public class InstallerForm : Form {
             var v = asm.GetName().Version;
             if (v != null) return $"v{v.Major}.{v.Minor}.{v.Build}";
         } catch { }
-        return "v1.1.0";
+        return "v1.2.0-alpha";
     }
 
     private static int CompareVersions(string a, string b) =>
@@ -362,13 +362,14 @@ public class InstallerForm : Form {
                         string au = asset.TryGetProperty("browser_download_url", out var u2) ? u2.GetString() ?? "" : "";
                         if (an.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
                             info.SumsUrl = au;
-                        else if ((an.StartsWith("Voxalith-", StringComparison.OrdinalIgnoreCase) || an.StartsWith("VoxelFrame-", StringComparison.OrdinalIgnoreCase)) && an.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                        else if (Voxalith.Shared.PackageSecurity.IsGameArchive(an, info.Tag))
                             info.GameZipUrl = au;
                         else if ((an.StartsWith("Voxalith-Setup", StringComparison.OrdinalIgnoreCase) || an.StartsWith("VoxelFrame-Setup", StringComparison.OrdinalIgnoreCase)) && an.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                             info.InstallerUrl = au;
                     }
                 }
-                _releases.Add(info);
+                if (info.GameZipUrl.Length != 0 || CompareVersions(info.Tag, ThisVersionTag) == 0)
+                    _releases.Add(info);
             }
 
             if (_releases.Count == 0) {
@@ -551,9 +552,16 @@ public class InstallerForm : Form {
         lblStatus.Text = "Подготовка файлов...";
         lblStatus.ForeColor = Color.FromArgb(200, 220, 255);
 
+        // Snapshot all UI state on the UI thread. A selection change during
+        // the download must not mix one release's archive with another's hash.
+        cmbVersion.Enabled = false;
+        btnUpdateInstaller.Enabled = false;
+        bool desktopShortcut = chkDesktopShortcut.Checked;
+        bool startMenuShortcut = chkStartMenuShortcut.Checked;
         string? githubUrl = GetSelectedGithubUrl();
-        string githubTag = (_releases.Count > 0 && cmbVersion.SelectedIndex >= 0)
-            ? _releases[cmbVersion.SelectedIndex].Tag : "";
+        var selected = cmbVersion.SelectedIndex >= 0 ? _releases[cmbVersion.SelectedIndex] : null;
+        string githubTag = selected?.Tag ?? "";
+        string sumsUrl = selected?.SumsUrl ?? "";
 
         try {
             await Task.Run(async () => {
@@ -564,9 +572,11 @@ public class InstallerForm : Form {
                 if (!string.IsNullOrEmpty(githubUrl)) {
                     lblStatus.Invoke(() => lblStatus.Text = $"Скачивание {githubTag} с GitHub...");
                     progressBar.Invoke(() => progressBar.Value = 15);
-                    string sumsUrl = (_releases.Count > 0 && cmbVersion.SelectedIndex >= 0)
-                        ? _releases[cmbVersion.SelectedIndex].SumsUrl : "";
                     installed = await DownloadAndInstallAsync(githubUrl, targetDir, sumsUrl);
+                    if (!installed) {
+                        // Reporting success for a different, embedded version is misleading.
+                        throw new InvalidDataException($"Не удалось загрузить, проверить или установить {githubTag}. Повторите попытку или выберите другую версию.");
+                    }
                 }
 
                 // 1. Встроенный payload.zip (с защитой от Zip Slip)
@@ -611,14 +621,14 @@ public class InstallerForm : Form {
                             json = await HttpGetStringWithUaAsync("https://api.github.com/repos/nuiladnolol-art/VoxelFrame/releases/latest");
                         }
                         using var doc = System.Text.Json.JsonDocument.Parse(json);
+                        string tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
                         if (doc.RootElement.TryGetProperty("assets", out var assetsElem)) {
                             foreach (var asset in assetsElem.EnumerateArray()) {
                                 string name = asset.GetProperty("name").GetString() ?? "";
                                 string dl = asset.GetProperty("browser_download_url").GetString() ?? "";
                                 if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
                                     fallbackSums = dl;
-                                else if ((name.Contains("Voxalith", StringComparison.OrdinalIgnoreCase) || name.Contains("VoxelFrame", StringComparison.OrdinalIgnoreCase))
-                                         && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                                else if (Voxalith.Shared.PackageSecurity.IsGameArchive(name, tag))
                                     fallbackUrl = dl;
                             }
                         }
@@ -641,12 +651,12 @@ public class InstallerForm : Form {
                 if (!File.Exists(exePath)) exePath = Path.Combine(targetDir, "Voxalith.exe");
                 if (!File.Exists(exePath)) exePath = Path.Combine(targetDir, "Voxalith.Game.exe");
 
-                if (chkDesktopShortcut.Checked && File.Exists(exePath)) {
+                if (desktopShortcut && File.Exists(exePath)) {
                     string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
                     CreateShortcut(Path.Combine(desktop, "Voxalith Launcher.lnk"), exePath, targetDir);
                 }
 
-                if (chkStartMenuShortcut.Checked && File.Exists(exePath)) {
+                if (startMenuShortcut && File.Exists(exePath)) {
                     string startMenu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "Voxalith");
                     Directory.CreateDirectory(startMenu);
                     CreateShortcut(Path.Combine(startMenu, "Voxalith Launcher.lnk"), exePath, targetDir);
@@ -679,6 +689,8 @@ public class InstallerForm : Form {
             txtPath.Enabled = true;
             chkDesktopShortcut.Enabled = true;
             chkStartMenuShortcut.Enabled = true;
+            cmbVersion.Enabled = true;
+            btnUpdateInstaller.Enabled = true;
         }
     }
 

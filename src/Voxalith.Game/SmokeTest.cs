@@ -11,7 +11,7 @@ namespace Voxalith.Game;
 /// крафт с консервацией, огонь, еда, животные, день/ночь, сохранение,
 /// физика обрушений. Запуск: Voxalith.Game --smoke
 /// </summary>
-internal static class SmokeTest {
+internal static partial class SmokeTest {
     private static int _passed, _failed;
     private const float Dt = 1f / 60f;
 
@@ -21,6 +21,7 @@ internal static class SmokeTest {
         Program.RegisterTiles();
         var swAll = System.Diagnostics.Stopwatch.StartNew();
         try {
+            Timed("fieldcraft", TestFieldcraft);
             var shared = NewSession(12345);
             Timed("gen", () => TestWorldGen(shared));
             Timed("movement", () => TestMovement(shared));
@@ -1013,6 +1014,25 @@ internal static class SmokeTest {
         var cropPos = farmPos + new Vec3i(0, 1, 0);
         Check(w.GetVoxel(cropPos).TypeId == GameData.BWheatCrop.Id, "семена посажены на грядку");
 
+        w.PlacePlacedBlock(cropPos, GameData.BWheatCrop, Crops.Ripe);
+        // Глаз находится над растением, а не внутри ячейки, которую DDA пропускает.
+        s.Player.Position = new Vector3(farmPos.X + .5f, farmPos.Y + 1f + Player.HalfExtents.Y, farmPos.Z + .5f);
+        s.Player.Velocity = Vector3.Zero;
+        inv.Slots[0] = null;
+        s.Player.Update(Dt, PlayerInput.Idle with { UsePressed = true }, w, s);
+        Check(w.GetVoxel(cropPos).TypeId == GameData.BWheatCrop.Id && w.GetVoxel(cropPos).SubGridLayerMask == 0,
+              "ПКМ пустой рукой собирает урожай и оставляет всходы");
+
+        // Без аудио нельзя потерять диск или записать ложное состояние в сейв.
+        w.RemoveBlock(cropPos);
+        w.PlacePlacedBlock(farmPos, GameData.BJukebox);
+        inv.Slots[0] = new ItemEntry(GameData.NewItem(GameData.MusicDiscItem), 1);
+        s.Player.PlaceCooldown = 0f;
+        s.Player.Update(Dt, PlayerInput.Idle with { UsePressed = true }, w, s);
+        Check(inv.Slots[0]?.Item.Definition.Id == GameData.MusicDiscItem.Id &&
+              w.GetVoxel(farmPos).SubGridLayerMask == 0 && s.ActionbarText?.Contains("Не удалось") == true,
+              "проигрыватель без аудио предупреждает и не забирает пластинку");
+
         // 16. Тотем в левой руке
         s.Player.OffhandEntry = new ItemEntry(GameData.NewItem(GameData.TotemItem), 1);
         s.Player.Health = 2f;
@@ -1181,6 +1201,25 @@ internal static class SmokeTest {
 
             Check(serverSession.World.GetVoxel(testPos).TypeId == 0, "сервер принял разрушение блока");
             Check(serverSession.World.Pickups.Count > 0, "дроп появился на сервере после разрушения блока");
+
+            // ПКМ по зрелой культуре: запросы обрабатываются последовательно на хосте.
+            var bed = new Vec3i(5, 60, 7);
+            serverSession.World.SetBlock(new Vec3i(5, 60, 6), 0);
+            serverSession.World.SetBlock(bed + Vec3i.Down, GameData.BFarmland.Id);
+            serverSession.World.PlacePlacedBlock(bed, GameData.BWheatCrop, Crops.Ripe);
+            clientSession.World.NetworkSink!.RequestHarvest(bed, Dimension.Overworld);
+            clientSession.World.NetworkSink.RequestHarvest(bed, Dimension.Overworld);
+            for (int i = 0; i < 20; ++i) {
+                server.Update(Dt);
+                client.UpdateRemotePlayers(Dt);
+                Thread.Sleep(10);
+            }
+            var after = clientSession.World.GetVoxel(bed);
+            Check(serverSession.World.GetVoxel(bed).SubGridLayerMask == 0 &&
+                  after.TypeId == GameData.BWheatCrop.Id && after.SubGridLayerMask == 0,
+                  "хост пересадил пшеницу и сообщил новую стадию клиенту");
+            Check(serverSession.World.Pickups.Where(p => p.Item.Definition == GameData.WheatItem)
+                  .Sum(p => p.Quantity) == 1, "два запроса одному хосту дали ровно один урожай");
 
             // 15.1 Античит-проверки серверного авторитета
             // 1) Клиентский взрыв игнорируется сервером

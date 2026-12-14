@@ -1212,6 +1212,18 @@ public sealed class GameServer : IDisposable {
                         });
                         break;
                     }
+                    case PacketType.HarvestCrop: {
+                        var cell = new Vec3i(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32());
+                        byte dim = reader.ReadByte();
+                        EnqueueMainThreadAction(() => {
+                            if (dim > (byte)Dimension.Void || (Dimension)dim != client.Dimension || client.Health <= 0) return;
+                            var world = _session.GetWorld(client.Dimension);
+                            var eye = client.Position + Vector3.UnitY * (client.IsSneaking ? .35f : Player.EyeHeight);
+                            if (!Crops.CanReach(world, eye, cell)) return;
+                            Crops.TryHarvest(world, cell, _session.GameMode, client.SelectedItemId == 0);
+                        });
+                        break;
+                    }
                     case PacketType.BlockChange: {
                         int bx = reader.ReadInt32();
                         int by = reader.ReadInt32();
@@ -1242,7 +1254,9 @@ public sealed class GameServer : IDisposable {
                                 }
 
                                 if (_session.GameMode != GameMode.Creative && GameData.TryGetBlock(currentV.TypeId, out var blk) && blk != null) {
-                                    if (blk.DropItemId != 0 && GameData.Items.TryGetValue(blk.DropItemId, out var drop)) {
+                                    if (Crops.KindOf(currentV.TypeId) != CropKind.None) {
+                                        Crops.Drop(targetWorld, cell, currentV, replant: false);
+                                    } else if (blk.DropItemId != 0 && GameData.Items.TryGetValue(blk.DropItemId, out var drop)) {
                                         targetWorld.SpawnPickup(drop.Id, blk.DropItemCount, cell);
                                     }
                                 }

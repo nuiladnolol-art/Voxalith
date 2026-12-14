@@ -1,14 +1,15 @@
 ﻿param(
-    [string]$Version = "v1.1.0-alpha"
+    [ValidatePattern('^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')]
+    [string]$Version = "v1.2.0-alpha"
 )
 
 $ErrorActionPreference = "Stop"
 $rootDir = $PSScriptRoot
 $distDir = Join-Path $rootDir "dist"
-$launcherPublish = Join-Path $rootDir "src/Voxalith.Launcher/bin/Release/net10.0-windows/win-x64"
+$stage = Join-Path $distDir ("setup-build-" + [guid]::NewGuid().ToString("N"))
+$launcherPublish = Join-Path $stage "launcher"
 $setupDir = Join-Path $distDir "setup"
-$installerDir = Join-Path $rootDir "src/Voxalith.Installer"
-$payloadZip = Join-Path $installerDir "payload.zip"
+$payloadZip = Join-Path $stage "payload.zip"
 $numericVersion = $Version.TrimStart('v', 'V')
 
 Write-Host "== [Voxalith] Сборка инсталлятора $Version ==" -ForegroundColor Cyan
@@ -16,18 +17,23 @@ Write-Host "== [Voxalith] Сборка инсталлятора $Version ==" -Fo
 New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 New-Item -ItemType Directory -Path $setupDir -Force | Out-Null
 
-Write-Host "1. Публикация автономного Voxalith.Launcher..." -ForegroundColor Yellow
-dotnet publish "$rootDir/src/Voxalith.Launcher/Voxalith.Launcher.csproj" -c Release -r win-x64 --self-contained true /p:PublishSingleFile=false /p:Version=$numericVersion -o "$launcherPublish"
+try {
+    Write-Host "1. Публикация автономного Voxalith.Launcher..." -ForegroundColor Yellow
+    dotnet publish "$rootDir/src/Voxalith.Launcher/Voxalith.Launcher.csproj" -c Release -r win-x64 --self-contained true /p:PublishSingleFile=false /p:Version=$numericVersion -o "$launcherPublish"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath "$launcherPublish/Voxalith.Launcher.exe")) {
+        throw "Сбой публикации лаунчера ($LASTEXITCODE)"
+    }
 
-Write-Host "2. Упаковка payload.zip для автономного инсталлятора..." -ForegroundColor Yellow
-if (Test-Path $payloadZip) { Remove-Item -Force $payloadZip }
-Compress-Archive -Path "$launcherPublish/*" -DestinationPath $payloadZip -Force
+    Write-Host "2. Упаковка payload.zip для автономного инсталлятора..." -ForegroundColor Yellow
+    Compress-Archive -Path "$launcherPublish/*" -DestinationPath $payloadZip
+    if (-not (Test-Path -LiteralPath $payloadZip)) { throw "Нет встроенного архива лаунчера" }
 
-Write-Host "3. Публикация автономного Voxalith-Setup.exe..." -ForegroundColor Yellow
-dotnet publish "$rootDir/src/Voxalith.Installer/Voxalith.Installer.csproj" -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:IncludeNativeLibrariesForSelfExtract=true /p:Version=$numericVersion -o "$setupDir"
-
-# Очищаем временный payload.zip
-if (Test-Path $payloadZip) { Remove-Item -Force $payloadZip }
+    Write-Host "3. Публикация автономного Voxalith-Setup.exe..." -ForegroundColor Yellow
+    dotnet publish "$rootDir/src/Voxalith.Installer/Voxalith.Installer.csproj" -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:IncludeNativeLibrariesForSelfExtract=true /p:Version=$numericVersion "/p:LauncherPayload=$payloadZip" -o "$setupDir"
+    if ($LASTEXITCODE -ne 0) { throw "Сбой публикации инсталлятора ($LASTEXITCODE)" }
+} finally {
+    if (Test-Path -LiteralPath $stage) { Remove-Item -Recurse -Force -LiteralPath $stage }
+}
 
 $setupExe = Join-Path $setupDir "Voxalith-Setup.exe"
 $distSetupExe = Join-Path $distDir "Voxalith-Setup-$Version.exe"
@@ -53,5 +59,5 @@ if (Test-Path $setupExe) {
     $lines | Out-File -FilePath $sumsFile -Encoding ascii
     Write-Host "== Контрольные суммы обновлены: $sumsFile ==" -ForegroundColor Green
 } else {
-    Write-Host "Предупреждение: Setup exe собран в $setupDir" -ForegroundColor Yellow
+    throw "В каталоге $setupDir отсутствует Voxalith-Setup.exe"
 }

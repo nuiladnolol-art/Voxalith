@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Numerics;
 using System.Text;
+using Voxalith.Shared;
 using Voxalith.Core;
 using Voxalith.Core.World;
 using Voxalith.Core.Inventory;
@@ -23,9 +24,8 @@ public static partial class SaveSystem {
     private static string? _cachedSaveDir;
 
     public static void Initialize() {
-        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        string dir = Path.Combine(appData, "Voxalith", "saves");
-        string oldDir = Path.Combine(appData, "VoxelFrame", "saves");
+        string dir = UserDataPaths.Current.Saves;
+        string oldDir = UserDataPaths.Current.LegacySaves;
         if (!Directory.Exists(dir) && Directory.Exists(oldDir)) {
             try {
                 Directory.CreateDirectory(dir);
@@ -113,12 +113,11 @@ public static partial class SaveSystem {
     public static bool SaveExists => File.Exists(SavePath);
     public static string SettingsPath {
         get {
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            string newPath = Path.Combine(appData, "Voxalith", "settings.json");
-            string oldPath = Path.Combine(appData, "VoxelFrame", "settings.json");
+            string newPath = Path.Combine(UserDataPaths.Current.Root, "settings.json");
+            string oldPath = Path.Combine(UserDataPaths.Current.LegacyRoot, "settings.json");
             if (!File.Exists(newPath) && File.Exists(oldPath)) {
                 try {
-                    Directory.CreateDirectory(Path.Combine(appData, "Voxalith"));
+                    Directory.CreateDirectory(UserDataPaths.Current.Root);
                     File.Copy(oldPath, newPath);
                 } catch { }
             }

@@ -12,6 +12,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Voxalith.Shared;
 
 namespace Voxalith.Launcher;
 
@@ -67,7 +68,7 @@ public class LauncherForm : Form {
             var v = asm.GetName().Version;
             if (v != null) return $"{v.Major}.{v.Minor}.{v.Build}";
         } catch { }
-        return "1.1.0";
+        return "1.2.0-alpha";
     }
 
     private static string? ReadExeVersion(string exePath) {
@@ -370,11 +371,11 @@ public class LauncherForm : Form {
         // 4. Bottom Utility Links
         int linkY = 230;
         Button btnSaves = CreateLinkButton("📂 Сейвы", 0, linkY, 144, 30);
-        btnSaves.Click += (s, e) => OpenDirectory(FindSavesDir() ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "saves"));
+        btnSaves.Click += (s, e) => OpenDirectory(UserDataPaths.Current.SavesToOpen);
         content.Controls.Add(btnSaves);
 
         Button btnScreens = CreateLinkButton("📸 Скриншоты", 152, linkY, 144, 30);
-        btnScreens.Click += (s, e) => OpenDirectory(Path.Combine(FindRepoRoot() ?? AppDomain.CurrentDomain.BaseDirectory, "screenshots"));
+        btnScreens.Click += (s, e) => OpenDirectory(UserDataPaths.Current.Screenshots);
         content.Controls.Add(btnScreens);
 
         Button btnVersions = CreateLinkButton("📁 Версии", 304, linkY, 144, 30);
@@ -622,7 +623,7 @@ public class LauncherForm : Form {
                 targetPsi.ArgumentList.Add(w.ToString());
                 targetPsi.ArgumentList.Add("--height");
                 targetPsi.ArgumentList.Add(h.ToString());
-                if (fullscreen) targetPsi.ArgumentList.Add("--fullscreen");
+                targetPsi.ArgumentList.Add(fullscreen ? "--fullscreen" : "--windowed");
             }
 
             if (item.IsLocalDev) {
@@ -801,8 +802,8 @@ public class LauncherForm : Form {
             item.ExePath = exe;
             item.DisplayName = $"💾 {safeTag} (Установлена)";
 
-            int idx = cbVersion.SelectedIndex;
-            if (idx >= 0 && idx < cbVersion.Items.Count) cbVersion.Items[idx] = item;
+            int idx = cbVersion.Items.IndexOf(item);
+            if (idx >= 0) cbVersion.Items[idx] = item;
             UpdatePlayButtonState();
 
             lblStatus.Text = $"Версия {safeTag} успешно установлена!";
@@ -863,7 +864,7 @@ public class LauncherForm : Form {
                             foreach (var a in assets.EnumerateArray()) {
                                 string name = a.GetProperty("name").GetString() ?? "";
                                 string dl = a.GetProperty("browser_download_url").GetString() ?? "";
-                                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) downloadUrl = dl;
+                                if (PackageSecurity.IsGameArchive(name, tag)) downloadUrl = dl;
                                 if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase)) checksumsUrl = dl;
                             }
                         }
@@ -871,6 +872,7 @@ public class LauncherForm : Form {
                         string instDir = Path.Combine(versionsDir, tag);
                         string? exePath = ResolveGameExe(instDir);
                         bool installed = exePath != null;
+                        if (!installed && string.IsNullOrEmpty(downloadUrl)) continue;
 
                         var existing = _versions.Find(v => v.Tag == tag);
                         if (existing != null) {
@@ -943,7 +945,7 @@ public class LauncherForm : Form {
                     string dl = a.GetProperty("browser_download_url").GetString() ?? "";
                     if (name.Contains("Setup", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                         _latestSetupUrl = dl;
-                    else if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    else if (PackageSecurity.IsGameArchive(name, _latestTag))
                         _latestZipUrl = dl;
                     else if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
                         _latestChecksumsUrl = dl;
@@ -982,16 +984,9 @@ public class LauncherForm : Form {
         }
     }
 
-    private string GetConfigPath() {
-        string? root = FindRepoRoot();
-        string dir = root != null ? Path.Combine(root, "saves") : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "saves");
-        Directory.CreateDirectory(dir);
-        return Path.Combine(dir, "launcher.json");
-    }
-
     private void LoadConfig() {
         try {
-            string path = GetConfigPath();
+            string path = UserDataPaths.Current.ConfigToRead(FindRepoRoot() ?? AppContext.BaseDirectory);
             if (File.Exists(path)) {
                 string json = File.ReadAllText(path);
                 var loaded = JsonSerializer.Deserialize<LauncherConfig>(json);
@@ -1005,7 +1000,8 @@ public class LauncherForm : Form {
 
     private void SaveConfig() {
         try {
-            string path = GetConfigPath();
+            Directory.CreateDirectory(UserDataPaths.Current.Root);
+            string path = UserDataPaths.Current.LauncherConfig;
             string json = JsonSerializer.Serialize(_config, new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(path, json);
         } catch { }
@@ -1029,12 +1025,6 @@ public class LauncherForm : Form {
         string p2 = Path.Combine(root, "src", "VoxelFrame.Game");
         if (Directory.Exists(p2)) return p2;
         return null;
-    }
-
-    private static string? FindSavesDir() {
-        string? root = FindRepoRoot();
-        if (root == null) return null;
-        return Path.Combine(root, "saves");
     }
 
     private static string GetVersionsDirectory() {

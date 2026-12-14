@@ -131,6 +131,7 @@ public static partial class Screens {
             _ => "Графика: Красивая"
         };
         if (Button(leftX, startY, colW, rowH, gfxPresetText, true)) {
+            bool oldFancy = SaveSystem.FancyGraphics;
             SaveSystem.GraphicsQuality = (SaveSystem.GraphicsPreset)(((int)SaveSystem.GraphicsQuality + 1) % 3);
             bool oldSmooth = SaveSystem.SmoothLighting;
             if (SaveSystem.GraphicsQuality == SaveSystem.GraphicsPreset.Fast) {
@@ -151,7 +152,8 @@ public static partial class Screens {
                 SaveSystem.ShadowQuality = ultra ? 2 : 1;
                 SaveSystem.PostFxGodRays = true;
             }
-            if (oldSmooth != SaveSystem.SmoothLighting) WorldRenderer.RequestFullRemesh();
+            if (oldSmooth != SaveSystem.SmoothLighting || oldFancy != SaveSystem.FancyGraphics)
+                WorldRenderer.RequestFullRemesh();
         }
 
         // 2. Облака
