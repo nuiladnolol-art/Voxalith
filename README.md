@@ -35,3 +35,14 @@ dotnet run --project src/Voxalith.Game/Voxalith.Game.csproj -c Release -- --smok
 ./build-installer.ps1 -Version v1.1.0-alpha
 ```
 https://github.com/nuiladnolol-art/Voxalith/releases
+
+
+## Участие и лицензия
+
+Сообщить об ошибке или предложить правку: [CONTRIBUTING.md](CONTRIBUTING.md).
+Оригинальный исходный код и скрипты сборки и тестирования доступны на условиях [MIT](LICENSE).
+Музыка, звуки, шрифты, изображения и остальные игровые материалы не входят в эту лицензию; см. [условия и сведения об ассетах](assets/THIRD_PARTY_NOTICES.md).
+
+## English summary
+
+Voxalith is an independent C# voxel sandbox with procedural world generation. Download Windows x64 builds from [GitHub Releases](https://github.com/nuiladnolol-art/Voxalith/releases), or build with the .NET 10 SDK using the commands above. See the [contribution guide](CONTRIBUTING.md) for bug reports and local checks. [MIT](LICENSE) covers the original code only; [asset terms](assets/THIRD_PARTY_NOTICES.md) are separate.
