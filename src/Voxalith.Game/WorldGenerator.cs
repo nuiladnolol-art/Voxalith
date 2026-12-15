@@ -5,6 +5,9 @@ using Voxalith.Core.World;
 
 namespace Voxalith.Game;
 
+/// <summary>Геометрия мира одинакова для каждого чанка и каждого участника LAN.</summary>
+public enum TerrainRevision : byte { Classic = 0, Wetlands = 1 }
+
 /// <summary>Типы биомов в игре.</summary>
 public enum BiomeType {
     Plains,    // Равнины (открытые луга, редкие деревья)
@@ -15,7 +18,7 @@ public enum BiomeType {
     River,     // Река (водные русла)
     Mineshaft, // Заброшенные шахты (подземный биом с деревянными крепями и факелами)
     Savanna,   // Саванна (тёплая сухая, жёлтая трава, редкие раскидистые деревья)
-    Swamp,     // Болото (влажное, тёмная вода, деревья у воды, ночью слаймы)
+    Swamp,     // Болото (заводи, камыши и ивы, ночью — Болотный страж)
 }
 
 /// <summary>
@@ -52,7 +55,13 @@ public sealed class WorldGenerator {
     private readonly Noise _bedrockNoise;
     private readonly Noise _lavaPoolNoise;
 
-    public WorldGenerator(int seed) {
+    public TerrainRevision Revision { get; }
+
+    public WorldGenerator(int seed) : this(seed, TerrainRevision.Wetlands) { }
+
+    public WorldGenerator(int seed, TerrainRevision revision) {
+        if (revision > TerrainRevision.Wetlands) throw new ArgumentOutOfRangeException(nameof(revision));
+        Revision = revision;
         _seed = seed;
         _continental = new Noise(seed * 7919 + 11);
         _mountain = new Noise(seed * 23497 + 19);
@@ -77,7 +86,16 @@ public sealed class WorldGenerator {
     public int Seed => _seed;
 
     /// <summary>Высота твердой поверхности (y верхнего твердого блока) в мировых координатах.</summary>
-    public int SurfaceHeight(int wx, int wz) {
+    public int SurfaceHeight(int wx, int wz) => Column(wx, wz).Height;
+
+    public BiomeType GetBiome(int wx, int wy, int wz) =>
+        wy is >= 15 and <= 22 && IsInMineshaft(wx, wy, wz) ? BiomeType.Mineshaft : Column(wx, wz).Biome;
+
+    // Нельзя выбирать пляж до формирования низины, а потом пытаться залить водой сухой склон.
+    // Биом и рельеф вычисляются вместе; высота всегда означает дно, не зеркало воды.
+    private readonly record struct ColumnInfo(int Height, BiomeType Biome);
+
+    private ColumnInfo Column(int wx, int wz) {
         float c = _continental.Fractal(wx * 0.003f, wz * 0.003f, 3, 0.55f);
         float m = _mountain.Fractal(wx * 0.008f, wz * 0.008f, 2, 0.5f);
         float d = _detail.Fractal(wx * 0.04f, wz * 0.04f, 2, 0.5f);
@@ -101,51 +119,34 @@ public sealed class WorldGenerator {
             h = MathF.Min(h, SeaLevel - (int)lakeDepth - 1);
         }
 
-        return (int)MathF.Round(h);
-    }
+        int surface = (int)MathF.Round(h);
+        if (r < 0.095f && surface <= SeaLevel + 2) return new(surface, BiomeType.River);
+        if (surface <= SeaLevel - 4) return new(surface, BiomeType.Ocean);
 
-    /// <summary>Определяет биом по координатам точки в мире (температура/влажность).</summary>
-    public BiomeType GetBiome(int wx, int wy, int wz) {
-        if (wy >= 15 && wy <= 22 && IsInMineshaft(wx, wy, wz)) {
-            return BiomeType.Mineshaft;
-        }
-
-        int surface = SurfaceHeight(wx, wz);
-        float r = MathF.Abs(_river.Get(wx * 0.004f, wz * 0.004f));
-        if (r < 0.095f && surface <= SeaLevel + 2) {
-            return BiomeType.River;
-        }
-        if (surface <= SeaLevel - 4) {
-            return BiomeType.Ocean;
-        }
-        if (surface >= SeaLevel - 1 && surface <= SeaLevel + 2) {
-            return BiomeType.Beach;
-        }
-
-        // Климатическая модель: Температура и Влажность (гармоничный масштаб биомов ~500-800м).
-        // Noise.Get возвращает [0,1], а пороги ниже написаны для центрированного [-1,1] —
-        // иначе temp>0.10 истинен почти на всей карте и мир вырождается в одну Саванну.
         float temp = _beach.Get(wx * 0.0016f + 1200f, wz * 0.0016f + 1200f) * 2f - 1f;
         float humid = _forestNoise.Get(wx * 0.0016f + 2500f, wz * 0.0016f + 2500f) * 2f - 1f;
-
-        // 1. Жаркие регионы (Пустыни и Саванны)
-        if (temp > 0.10f) {
-            if (humid <= 0.02f) return BiomeType.Desert;  // Полноценные просторные пустыни (~21% суши)
-            return BiomeType.Savanna;                     // Просторные солнечные саванны (~21% суши)
+        bool marsh = temp < -0.10f && humid > 0.08f;
+        if (marsh && Revision == TerrainRevision.Wetlands) {
+            // По краю климата и на склонах гор котловина плавно переходит в лес.
+            // Шум мировых координат не зависит от порядка загрузки соседних чанков.
+            float edge = MathF.Min(-0.10f - temp, humid - 0.08f);
+            float weight = Ease(edge / 0.050f) * Ease((62f - h) / 14f);
+            float bog = _detail.Fractal(wx * 0.035f + 777f, wz * 0.035f + 555f, 2, 0.5f);
+            float bed = SeaLevel - 0.45f + (bog - 0.5f) * 9.0f;
+            int low = (int)MathF.Round(h + weight * (Math.Clamp(bed, SeaLevel - 3, SeaLevel + 2) - h));
+            if (low <= SeaLevel + 2) return new(low, BiomeType.Swamp);
+            return new(low, BiomeType.Forest);
         }
 
-        // 2. Влажные низины (Болота)
-        if (temp < -0.10f && humid > 0.08f) {
-            return BiomeType.Swamp;                       // Атмосферные болотные низины (~16% суши)
-        }
+        if (surface >= SeaLevel - 1 && surface <= SeaLevel + 2) return new(surface, BiomeType.Beach);
+        if (temp > 0.10f) return new(surface, humid <= 0.02f ? BiomeType.Desert : BiomeType.Savanna);
+        if (marsh) return new(surface, BiomeType.Swamp); // исходная разметка старых миров
+        return new(surface, humid > 0.10f ? BiomeType.Forest : BiomeType.Plains);
 
-        // 3. Умеренные регионы (Леса и Поля/Равнины)
-        if (humid > 0.10f) {
-            return BiomeType.Forest;                      // Густые лесные массивы (~21% суши)
+        static float Ease(float f) {
+            f = Math.Clamp(f, 0f, 1f);
+            return f * f * (3f - 2f * f);
         }
-
-        // 4. Просторные открытые луга, поля и цветущие холмы (~21% суши)
-        return BiomeType.Plains;
     }
 
     public static string GetBiomeName(BiomeType biome) => biome switch {
@@ -181,15 +182,20 @@ public sealed class WorldGenerator {
         int ox = chunk.Origin.X * Chunk.SizeX;
         int oy = chunk.Origin.Y * Chunk.SizeY;
         int oz = chunk.Origin.Z * Chunk.SizeZ;
+        // Пещеры, руды и растения используют ровно тот же профиль, без повторного
+        // расчёта климата. Срез живёт на стеке только во время генерации этого чанка.
+        Span<ColumnInfo> columns = stackalloc ColumnInfo[Chunk.SizeX * Chunk.SizeZ];
 
         for (int lx = 0; lx < Chunk.SizeX; lx++) {
             for (int lz = 0; lz < Chunk.SizeZ; lz++) {
                 int wx = ox + lx, wz = oz + lz;
-                int surface = SurfaceHeight(wx, wz);
+                var column = Column(wx, wz);
+                columns[lx * Chunk.SizeZ + lz] = column;
+                var (surface, biome) = column;
                 float beachNoise = _beach.Get(wx * 0.05f, wz * 0.05f);
-                var biome = GetBiome(wx, BaseHeight, wz);
                 bool isDesert = biome == BiomeType.Desert;
                 bool isSwamp = biome == BiomeType.Swamp;
+                bool wetland = isSwamp && Revision == TerrainRevision.Wetlands;
                 bool isBeach = !isSwamp && (biome == BiomeType.Beach || (surface <= SeaLevel + 2 && surface >= SeaLevel - 3 && !isDesert));
 
                 for (int ly = 0; ly < Chunk.SizeY; ly++) {
@@ -210,7 +216,11 @@ public sealed class WorldGenerator {
                         }
                     } else if (wy == surface) {
                         // Высокогорье: выше снежной линии поверхность каменная, с гравийными осыпями
-                        if (surface >= 56 && !isDesert && !isBeach) {
+                        if (wetland) {
+                            // Илистое дно и участки мокрой земли у самой воды; островки зарастают.
+                            type = surface < SeaLevel || (surface == SeaLevel && beachNoise < 0.37f)
+                                ? GameData.BDirt.Id : GameData.BGrass.Id;
+                        } else if (surface >= 56 && !isDesert && !isBeach) {
                             float scree = _detail.Get(wx * 0.11f + 321f, wz * 0.11f + 654f);
                             type = scree > 0.62f ? GameData.BGravel.Id : GameData.BStone.Id;
                         } else if (surface < SeaLevel - 1) {
@@ -225,7 +235,7 @@ public sealed class WorldGenerator {
                     } else if (wy >= surface - 3) {
                         if (surface >= 56 && !isDesert && !isBeach) {
                             type = GameData.BStone.Id; // Под каменными пиками — сплошной камень
-                        } else if (isDesert || isBeach || surface < SeaLevel) {
+                        } else if (isDesert || isBeach || (surface < SeaLevel && !wetland)) {
                             type = GameData.BSand.Id;
                         } else {
                             type = GameData.BDirt.Id;
@@ -237,38 +247,11 @@ public sealed class WorldGenerator {
                     var vox = MakeVoxel(type);
                     chunk.SetVoxel(idx, in vox);
                 }
-
-                // Болотная вода повсеместно: топь вместо грязи во всех низинах болота.
-                // Шум bogNoise решает, где вода, где кочки — вода встречается по всему биому,
-                // а не только узкой полосой у уровня моря.
-                if (isSwamp) {
-                    float bogNoise = _detail.Fractal(wx * 0.035f + 777f, wz * 0.035f + 555f, 2, 0.5f);
-                    bool boggy = bogNoise < 0.42f || surface <= SeaLevel + 1;
-                    if (boggy && surface <= SeaLevel + 2) {
-                        int surfLy = surface - oy;
-                        if (surfLy >= 0 && surfLy < Chunk.SizeY) {
-                            var wIdx = Chunk.Index(lx, surfLy, lz);
-                            if (chunk.Get(wIdx).TypeId == GameData.BDirt.Id) {
-                                // Мелкая топь (глубина 1) или полноценная заводь (глубже 2)
-                                int waterDepth = bogNoise < 0.30f ? Math.Min(3, 1 + (SeaLevel + 2 - surface)) : 1;
-                                for (int dy = 0; dy < waterDepth; dy++) {
-                                    int wy = surfLy - dy;
-                                    if (wy < 0 || wy >= Chunk.SizeY) break;
-                                    int wIdxDeep = Chunk.Index(lx, wy, lz);
-                                    if (chunk.Get(wIdxDeep).TypeId == GameData.BDirt.Id) {
-                                        var waterVox = MakeVoxel(GameData.BWater.Id);
-                                        chunk.SetVoxel(wIdxDeep, in waterVox);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
 
         // 1.19.2 Caves & Cliffs шумные пещеры + аквиферы
-        CarveNoiseCaves(chunk, ox, oy, oz);
+        CarveNoiseCaves(chunk, ox, oy, oz, columns);
 
         // Заброшенные шахты с крепями, рельсами, паутиной и сундуками
         CarveMineshafts(chunk, ox, oy, oz);
@@ -284,15 +267,15 @@ public sealed class WorldGenerator {
         PlaceDesertPyramids(chunk, ox, oy, oz);
 
         // 3D-жилы руд
-        PlaceOreVeins(chunk, ox, oy, oz);
+        PlaceOreVeins(chunk, ox, oy, oz, columns);
 
         // Деревни, порталы, крепости, деревья и растительность размещаются в чанках, пересекающих зону поверхности.
         // Диапазон 0..maxSurfaceChunkY охватывает и низины (Y=0), и высокие горы.
         int maxSurfaceChunkY = (BaseHeight + HeightAmplitude + 20) / Chunk.SizeY + 1;
         if (chunk.Origin.Y >= 0 && chunk.Origin.Y <= maxSurfaceChunkY) {
             if (chunk.Origin.Y >= 1) {
-                PlaceTrees(chunk, ox, oz);
-                PlaceFoliage(chunk, ox, oz);
+                PlaceTrees(chunk, ox, oz, columns);
+                PlaceFoliage(chunk, ox, oz, columns);
             }
             PlaceVillages(chunk, ox, oz);
             PlaceRuinedPortals(chunk, ox, oy, oz);
@@ -606,12 +589,13 @@ public sealed class WorldGenerator {
 
     }
 
-    private void PlaceFoliage(Chunk chunk, int ox, int oz) {
+    private void PlaceFoliage(Chunk chunk, int ox, int oz, ReadOnlySpan<ColumnInfo> columns) {
         for (int lx = 0; lx < Chunk.SizeX; lx++) {
             for (int lz = 0; lz < Chunk.SizeZ; lz++) {
                 int wx = ox + lx, wz = oz + lz;
-                int surface = SurfaceHeight(wx, wz);
-                if (surface <= SeaLevel) continue;
+                var (surface, biome) = columns[lx * Chunk.SizeZ + lz];
+                bool marsh = biome == BiomeType.Swamp && Revision == TerrainRevision.Wetlands;
+                if (surface < SeaLevel || (!marsh && surface == SeaLevel)) continue;
 
                 int ly = surface + 1 - chunk.Origin.Y * Chunk.SizeY;
                 int lyBelow = surface - chunk.Origin.Y * Chunk.SizeY;
@@ -622,7 +606,16 @@ public sealed class WorldGenerator {
 
                     if (chunk.Get(idxBelow).TypeId == GameData.BGrass.Id && chunk.Get(idx).TypeId == 0) {
                         float fNoise = _treeNoise.Get(wx * 0.35f, wz * 0.35f);
-                        var biome = GetBiome(wx, BaseHeight, wz);
+                        if (marsh) {
+                            // Камыши группами на влажном берегу, реже на верхушках кочек.
+                            float reedBed = _treeNoise.Get(wx * 0.10f + 97f, wz * 0.10f + 53f);
+                            float chance = surface == SeaLevel ? 0.55f : surface == SeaLevel + 1 ? 0.43f : 0.30f;
+                            if (reedBed > 0.43f && fNoise < chance) {
+                                var reed = MakeVoxel(GameData.BTallGrass.Id);
+                                chunk.SetVoxel(idx, in reed);
+                            }
+                            continue;
+                        }
                         bool isForest = biome == BiomeType.Forest;
                         bool isPlains = biome == BiomeType.Plains;
                         bool isSavanna = biome == BiomeType.Savanna;
@@ -658,11 +651,11 @@ public sealed class WorldGenerator {
     /// - Noodle Caves (разломы)
     /// - Лавовые бассейны только на самом дне (Y <= 3)
     /// </summary>
-    private void CarveNoiseCaves(Chunk chunk, int ox, int oy, int oz) {
+    private void CarveNoiseCaves(Chunk chunk, int ox, int oy, int oz, ReadOnlySpan<ColumnInfo> columns) {
         for (int lx = 0; lx < Chunk.SizeX; lx++) {
             for (int lz = 0; lz < Chunk.SizeZ; lz++) {
                 int wx = ox + lx, wz = oz + lz;
-                int surface = SurfaceHeight(wx, wz);
+                int surface = columns[lx * Chunk.SizeZ + lz].Height;
 
                 // Вертикальные разломы / Каньоны (Ravines) — локализованные в отдельных зонах
                 float ravineRegion = _caveNoodle.Get(wx * 0.005f + 400f, wz * 0.005f + 400f);
@@ -794,11 +787,11 @@ public sealed class WorldGenerator {
     /// <summary>
     /// 3D-жилы руд (Ore Clusters): генерация компактных сбалансированных скоплений в камне.
     /// </summary>
-    private void PlaceOreVeins(Chunk chunk, int ox, int oy, int oz) {
+    private void PlaceOreVeins(Chunk chunk, int ox, int oy, int oz, ReadOnlySpan<ColumnInfo> columns) {
         for (int lx = 0; lx < Chunk.SizeX; lx++) {
             for (int lz = 0; lz < Chunk.SizeZ; lz++) {
                 int wx = ox + lx, wz = oz + lz;
-                var biome = GetBiome(wx, BaseHeight, wz);
+                var biome = columns[lx * Chunk.SizeZ + lz].Biome;
                 int maxGoldY = (biome == BiomeType.Desert) ? 56 : 32;
 
                 for (int ly = 0; ly < Chunk.SizeY; ly++) {
@@ -852,7 +845,7 @@ public sealed class WorldGenerator {
         }
     }
 
-    private void PlaceTrees(Chunk chunk, int ox, int oz) {
+    private void PlaceTrees(Chunk chunk, int ox, int oz, ReadOnlySpan<ColumnInfo> columns) {
         for (int ncx = -1; ncx <= 1; ncx++) {
             for (int ncz = -1; ncz <= 1; ncz++) {
                 int neighborX = chunk.Origin.X + ncx;
@@ -879,20 +872,22 @@ public sealed class WorldGenerator {
 
                         if (IsInVillage(wx, wz) || IsInRuinedPortal(wx, wz) || IsInDesertPyramid(wx, wz)) continue;
 
-                        var biome = GetBiome(wx, BaseHeight, wz);
-                        if (biome == BiomeType.Plains) {
+                        var (surface, biome) = (uint)curLx < Chunk.SizeX && (uint)curLz < Chunk.SizeZ
+                            ? columns[curLx * Chunk.SizeZ + curLz] : Column(wx, wz);
+                        bool willow = biome == BiomeType.Swamp && Revision == TerrainRevision.Wetlands;
+                        if (willow) {
+                            if (surface < SeaLevel || n < 0.64f) continue;
+                        } else if (biome == BiomeType.Plains) {
                             if (n < 0.88f) continue; // Редкие одиночные деревья на равнинах
                         } else if (biome == BiomeType.Savanna) {
                             if (n < 0.78f) continue; // Саванна: редкие раскидистые деревья
                         } else if (biome != BiomeType.Forest && biome != BiomeType.Swamp) {
-                            continue; // Лес и болото — полная плотность деревьев
+                            continue; // Лес и классические болота
                         }
 
-                        int surface = SurfaceHeight(wx, wz);
-                        // Деревья растут только на траве выше уровня моря и ниже снежной линии
-                        if (surface <= SeaLevel + 1 || surface >= 56) continue;
+                        if (!willow && (surface <= SeaLevel + 1 || surface >= 56)) continue;
 
-                        int trunk = 4 + (int)(n * 3.5f);
+                        int trunk = (willow ? 3 : 4) + (int)(n * 3.5f);
 
                         // Размещаем ствол
                         for (int i = 1; i <= trunk; i++) {
@@ -909,6 +904,12 @@ public sealed class WorldGenerator {
                                     if (dx == 0 && dz == 0 && dy <= trunk) continue;
                                     if (MathF.Abs(dx) == r && MathF.Abs(dz) == r && dy < trunk) continue;
                                     SetLocalIfAir(chunk, curLx + dx, ly, curLz + dz, GameData.BLeaves.Id);
+                                    if (willow && dy == trunk - 2 && (Math.Abs(dx) == 2 || Math.Abs(dz) == 2)) {
+                                        float drape = _treeNoise.Get((wx + dx) * 0.49f, (wz + dz) * 0.49f);
+                                        int length = drape > 0.68f ? 2 : drape > 0.50f ? 1 : 0;
+                                        for (int k = 1; k <= length; k++)
+                                            SetLocalIfAir(chunk, curLx + dx, ly - k, curLz + dz, GameData.BLeaves.Id);
+                                    }
                                 }
                             }
                         }

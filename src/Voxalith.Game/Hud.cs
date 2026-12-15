@@ -291,67 +291,38 @@ public static class Hud {
             Fonts.DrawShadowed(session.ActionbarText, barX, barY, fontSize, col);
         }
 
-        float equipDrop = (1f - player.EquipProgress) * 16f;
-
-        // Предмет во второй руке (левый нижний угол, вид от первого лица с плавным блоком)
-        if (player.OffhandItem != null && player.OffhandCount > 0) {
-            float bt = player.BlockTransition;
-            float offhandSize = 110f + bt * 45f;
-            float leftBob = player.BobOffset * 35f * (1f - bt);
-
-            float readyX = 35f - player.ViewmodelSwayX * 0.3f;
-            float readyY = h - 110f - 10f + leftBob + equipDrop;
-
-            float blockX = w / 2f - offhandSize - 20f;
-            float blockY = h - offhandSize - 60f;
-
-            float leftHandX = readyX + (blockX - readyX) * bt;
-            float leftHandY = readyY + (blockY - readyY) * bt;
-            float offhandRot = -0.35f + 0.40f * bt - player.ViewmodelSwayRot * 0.3f;
-
-            var leftRect = new Rectangle(leftHandX, leftHandY, offhandSize, offhandSize);
-            DrawHandHeldItem(player.OffhandItem, leftRect, 1f, offhandRot);
+        var mainMotion=player.Hands.ForHand(left:false);
+        var offMotion=player.Hands.ForHand(left:true);
+        var shownMain=player.Hands.Main.Visual(player.SelectedItem);
+        var shownOff=player.Hands.Off.Visual(player.OffhandItem);
+        bool aimBow = shownMain?.Id == GameData.BowItem.Id && player.SelectedItem?.Id == GameData.BowItem.Id;
+        float rawDraw = aimBow && player.HasBowAmmo ? player.BowCharge : 0f;
+        float releasePose = aimBow ? player.BowReleasePose : 0f;
+        float offhandStow = MathF.Max(Math.Clamp(rawDraw/.12f,0f,1f),
+                                      Math.Clamp(releasePose/.45f,0f,1f) * Math.Clamp(player.BowLastDraw/.12f,0f,1f));
+        float leftStow=MathF.Max(offMotion.Stow,offhandStow);
+        if (shownOff!=null && leftStow<1f) {
+            float bt=player.BlockTransition;
+            float size=110f+bt*45f;
+            float readyX=35f+offMotion.X, readyY=h-120f+offMotion.Y+leftStow*202f;
+            float raisedX=w/2f-size-20f, raisedY=h-size-60f+leftStow*202f;
+            var slot=new Rectangle(readyX+(raisedX-readyX)*bt,readyY+(raisedY-readyY)*bt,size,size);
+            float tilt=-.35f+.4f*bt+offMotion.Swing;
+            if (!ItemModels.DrawGripped(shownOff.Id,slot,tilt,player.SkinName,left:true))
+                ItemModels.DrawPresented(shownOff.Id,slot,tilt,player.SkinName,left:true);
         }
-
-        // Предмет или рука в правой руке (вид от первого лица)
-        float handSize = 140f;
-        float bob = player.BobOffset * 50f;
-
-        float handX = w - handSize - 35f + player.ViewmodelSwayX;
-        float handY = h - handSize - 10f + bob + player.ViewmodelSwayY + equipDrop;
-
-        if (player.EatTimer > 0f) {
-            handY += MathF.Sin(player.EatTimer * 14f) * 8f;
-        }
-
-        float swing = player.ViewmodelSwayRot;
-        float hStretch = 1f;
-        if (player.SelectedEntry is { } held) {
-            if (held.Item.Definition.Id == GameData.BowItem.Id && player.BowCharge > 0f) {
-                // Лук не уезжает к центру экрана — приподнимается вверх-влево и тянется в ширину
-                float pull = player.BowCharge;
-                float shake = pull * (Random.Shared.NextSingle() - 0.5f) * 3f;
-                handX += shake - pull * 22f;   // немного влево
-                handY += shake - pull * 14f;   // немного вверх
-                swing += 0.14f + pull * 0.22f;  // наклон: левый конец лука вверх (вверх-влево)
-                hStretch = 1f + pull * 0.6f;   // визуально растягивается по горизонтали
-            } else if (player.BreakProgress > 0f && player.BreakDuration > 0f) {
-                swing += MathF.Sin(player.BreakProgress / player.BreakDuration * MathF.PI) * 0.7f;
-            } else if (player.AttackTimer > 0f) {
-                swing += MathF.Sin((1f - player.AttackTimer / Player.AttackCooldown) * MathF.PI) * 0.9f;
+        if (mainMotion.Stow<1f) {
+            float raise = MathF.Max(rawDraw,player.BowLastDraw*releasePose*releasePose);
+            bool shownFood=shownMain!=null && GameData.FoodValue.ContainsKey(shownMain.Id);
+            float x=w-175f+mainMotion.X-raise*62f-(shownFood?mainMotion.Food*w*.22f:0f);
+            float y=h-150f+mainMotion.Y-raise*38f+mainMotion.Stow*224f;
+            var slot=new Rectangle(x,y,140f,140f);
+            if (shownMain!=null) {
+                DrawEquippedItem(shownMain,slot,mainMotion.Swing,rawDraw,player.SkinName,shownOff!=null,
+                                 releasePose,player.BowLastDraw);
+            } else {
+                ItemModels.DrawPresented(0,slot,mainMotion.Swing,player.SkinName,left:false);
             }
-            // Рука персонажа видна и держит предмет
-            DrawFirstPersonArm(handX + 38f, handY + 44f, handSize * 0.95f, swing - 0.12f, player.SkinName);
-            var handRect = new Rectangle(handX, handY, handSize, handSize);
-            DrawHandHeldItem(held.Item.Definition, handRect, 1f, swing, hStretch);
-        } else {
-            // Отрисовка руки персонажа при пустом слоте
-            if (player.BreakProgress > 0f && player.BreakDuration > 0f) {
-                swing += MathF.Sin(player.BreakProgress / player.BreakDuration * MathF.PI) * 0.7f;
-            } else if (player.AttackTimer > 0f) {
-                swing += MathF.Sin((1f - player.AttackTimer / Player.AttackCooldown) * MathF.PI) * 0.9f;
-            }
-            DrawFirstPersonArm(handX, handY, handSize, swing, player.SkinName);
         }
 
         // Здоровье (сердечки слева), Сытость (окорочка справа) и Кислород (в режиме Выживания)
@@ -593,99 +564,15 @@ public static class Hud {
         }
     }
 
-    /// <summary>Отрисовка 3D блока или объемного экструдированного 3D предмета в руке.
-    /// hStretch > 1 визуально растягивает предмет по горизонтали (натяжение лука).</summary>
+    /// <summary>Отрисовка объёмного предмета в основной руке.</summary>
+    private static void DrawEquippedItem(Voxalith.Core.Inventory.ItemDefinition def, Rectangle slot, float swing, float bowDraw, string skinName, bool offhandOccupied, float release, float lastDraw) {
+        if (ItemModels.DrawGripped(def.Id, slot, swing, skinName, bowDraw: bowDraw, bowRelease: release,
+                                   lastDraw: lastDraw, offhandOccupied: offhandOccupied)) return;
+        ItemModels.DrawPresented(def.Id,slot,swing,skinName,left:false);
+    }
+
     private static void DrawHandHeldItem(Voxalith.Core.Inventory.ItemDefinition def, Rectangle slot, float scale, float rotation, float hStretch = 1f) {
-        if (GameData.TryGetBlockByItem(def.Id, out var block) && block != null &&
-            block.Id != GameData.BTorch.Id && block.Id != GameData.BBed.Id && block.Id != GameData.BBedHead.Id &&
-            block.Id != GameData.BFire.Id && block.Id != GameData.BRail.Id && block.Id != GameData.BPressurePlate.Id &&
-            block.Id != GameData.BWeb.Id && block.Id != GameData.BWheatCrop.Id && block.Id != GameData.BTallGrass.Id &&
-            block.Id != GameData.BSapling.Id && block.Id != GameData.BRedFlower.Id && block.Id != GameData.BYellowFlower.Id &&
-            block.Id != GameData.BCarrotCrop.Id && block.Id != GameData.BPotatoCrop.Id &&
-            block.Id != GameData.BChorusPlant.Id && block.Id != GameData.BChorusFlower.Id && block.Id != GameData.BEnderCrystal.Id &&
-            !GameData.IsDoor(block.Id)) {
-            // ── 3D Изометрический куб блока в руке ─────────────────────────
-            float cx = slot.X + slot.Width * 0.45f;
-            float cy = slot.Y + slot.Height * 0.45f;
-            float sz = MathF.Min(slot.Width, slot.Height) * scale * 0.85f;
-
-            var tiles = TextureAtlas.BlockTiles(block.Id);
-            var topUv = TextureAtlas.TileUv(tiles.PosY);
-            var leftUv = TextureAtlas.TileUv(tiles.PosX);
-            var rightUv = TextureAtlas.TileUv(tiles.PosZ);
-
-            bool isSlab = GameData.IsSlab(block.Id);
-            float slabDrop = isSlab ? sz * 0.25f : 0f;
-            float leftUvTop = isSlab ? (leftUv.Y + leftUv.Height * 0.5f) : leftUv.Y;
-            float rightUvTop = isSlab ? (rightUv.Y + rightUv.Height * 0.5f) : rightUv.Y;
-
-            Rlgl.SetTexture(TextureAtlas.Atlas.Id);
-            Rlgl.PushMatrix();
-            Rlgl.Translatef(cx, cy, 0f);
-            Rlgl.Rotatef(rotation * (180f / MathF.PI), 0f, 0f, 1f);
-
-            Rlgl.Begin((int)DrawMode.Quads);
-
-            // 1. Верхняя грань (+Y) - светлая
-            Rlgl.Color4ub(255, 255, 255, 255);
-            Rlgl.TexCoord2f(topUv.X, topUv.Y);                               Rlgl.Vertex2f(0f, -sz * 0.50f + slabDrop);
-            Rlgl.TexCoord2f(topUv.X, topUv.Y + topUv.Height);                Rlgl.Vertex2f(-sz * 0.44f, -sz * 0.25f + slabDrop);
-            Rlgl.TexCoord2f(topUv.X + topUv.Width, topUv.Y + topUv.Height); Rlgl.Vertex2f(0f, 0f + slabDrop);
-            Rlgl.TexCoord2f(topUv.X + topUv.Width, topUv.Y);                Rlgl.Vertex2f(sz * 0.44f, -sz * 0.25f + slabDrop);
-
-            // 2. Левая грань (+X) - умеренно затененная (82%)
-            Rlgl.Color4ub(210, 210, 210, 255);
-            Rlgl.TexCoord2f(leftUv.X, leftUvTop);                              Rlgl.Vertex2f(-sz * 0.44f, -sz * 0.25f + slabDrop);
-            Rlgl.TexCoord2f(leftUv.X, leftUv.Y + leftUv.Height);                Rlgl.Vertex2f(-sz * 0.44f, sz * 0.25f);
-            Rlgl.TexCoord2f(leftUv.X + leftUv.Width, leftUv.Y + leftUv.Height); Rlgl.Vertex2f(0f, sz * 0.50f);
-            Rlgl.TexCoord2f(leftUv.X + leftUv.Width, leftUvTop);                Rlgl.Vertex2f(0f, 0f + slabDrop);
-
-            // 3. Правая грань (+Z) - темная грань (68%)
-            Rlgl.Color4ub(175, 175, 175, 255);
-            Rlgl.TexCoord2f(rightUv.X, rightUvTop);                              Rlgl.Vertex2f(0f, 0f + slabDrop);
-            Rlgl.TexCoord2f(rightUv.X, rightUv.Y + rightUv.Height);                Rlgl.Vertex2f(0f, sz * 0.50f);
-            Rlgl.TexCoord2f(rightUv.X + rightUv.Width, rightUv.Y + rightUv.Height); Rlgl.Vertex2f(sz * 0.44f, sz * 0.25f);
-            Rlgl.TexCoord2f(rightUv.X + rightUv.Width, rightUvTop);                Rlgl.Vertex2f(sz * 0.44f, -sz * 0.25f + slabDrop);
-
-            Rlgl.End();
-            Rlgl.PopMatrix();
-            Rlgl.SetTexture(0);
-        } else {
-            // ── 3D Экструдированный объемный предмет в руке ─────────────────
-            byte tile = TextureAtlas.ItemTile(def.Id);
-            var src = TextureAtlas.TilePixelRect(tile);
-            float size = MathF.Min(slot.Width, slot.Height) * scale * 1.05f;
-            float drawW = size * hStretch;
-            float cx = slot.X + slot.Width * 0.5f;
-            float cy = slot.Y + slot.Height * 0.5f;
-            var origin = new System.Numerics.Vector2(drawW * 0.5f, size * 0.5f);
-            float rotDeg = rotation * (180f / MathF.PI);
-
-            // Мягкая динамическая тень
-            var shadowDest = new Rectangle(cx + 6f, cy + 6f, drawW, size);
-            unsafe {
-                Raylib.DrawTexturePro(TextureAtlas.Atlas, src, shadowDest, origin, rotDeg, new Color((byte)20, (byte)20, (byte)20, (byte)90));
-            }
-
-            // Слои толщины с затенением граней (3D объемная воксельная экструзия)
-            int depthLayers = 5;
-            float step = 1.4f;
-            for (int d = depthLayers; d >= 1; d--) {
-                float ox = -d * step * 0.7f;
-                float oy = d * step * 0.7f;
-                var edgeDest = new Rectangle(cx + ox, cy + oy, drawW, size);
-                byte edgeShade = (byte)(115 + (depthLayers - d) * 18);
-                unsafe {
-                    Raylib.DrawTexturePro(TextureAtlas.Atlas, src, edgeDest, origin, rotDeg, new Color(edgeShade, edgeShade, edgeShade, (byte)255));
-                }
-            }
-
-            // Основной лицевой слой предмета
-            var frontDest = new Rectangle(cx, cy, drawW, size);
-            unsafe {
-                Raylib.DrawTexturePro(TextureAtlas.Atlas, src, frontDest, origin, rotDeg, Color.White);
-            }
-        }
+        ItemModels.DrawHand(def.Id, slot, scale, rotation, hStretch);
     }
 
     /// <summary>Расширенный экран отладки F3. Никогда не роняет игру: любые сбои глушатся.</summary>
@@ -740,82 +627,5 @@ public static class Hud {
         LineR($"Display: {w}x{h}");
     }
 
-    private static void DrawFirstPersonArm(float x, float y, float size, float rotation, string skinName) {
-        var skinDef = SkinSystem.GetSkin(skinName);
-        Color baseCol = skinDef.ShirtColor;
-        Color fistCol = skinDef.SkinColor;
 
-        float cx = x + size * 0.50f;
-        float cy = y + size * 0.65f;
-        float w = size * 0.38f;
-        float h = size * 0.95f;
-
-        Rlgl.SetTexture(0);
-        Rlgl.PushMatrix();
-        Rlgl.Translatef(cx, cy, 0f);
-        Rlgl.Rotatef(rotation * (180f / MathF.PI) - 18f, 0f, 0f, 1f);
-
-        // 1. Рукав рубашки (нижняя и средняя часть руки)
-        byte rTop = baseCol.R, gTop = baseCol.G, bTop = baseCol.B;
-        byte rLeft = (byte)(baseCol.R * 0.82f), gLeft = (byte)(baseCol.G * 0.82f), bLeft = (byte)(baseCol.B * 0.82f);
-        byte rRight = (byte)(baseCol.R * 0.68f), gRight = (byte)(baseCol.G * 0.68f), bRight = (byte)(baseCol.B * 0.68f);
-
-        Rlgl.Begin((int)DrawMode.Quads);
-
-        // Верхний торец рукава (манжета)
-        Rlgl.Color4ub(rTop, gTop, bTop, 255);
-        Rlgl.Vertex2f(0f, -h * 0.12f);
-        Rlgl.Vertex2f(-w * 0.50f, 0f);
-        Rlgl.Vertex2f(0f, h * 0.12f);
-        Rlgl.Vertex2f(w * 0.50f, 0f);
-
-        // Левая грань рукава (+X)
-        Rlgl.Color4ub(rLeft, gLeft, bLeft, 255);
-        Rlgl.Vertex2f(-w * 0.50f, 0f);
-        Rlgl.Vertex2f(-w * 0.50f, h * 0.65f);
-        Rlgl.Vertex2f(0f, h * 0.80f);
-        Rlgl.Vertex2f(0f, h * 0.12f);
-
-        // Правая грань рукава (+Z)
-        Rlgl.Color4ub(rRight, gRight, bRight, 255);
-        Rlgl.Vertex2f(0f, h * 0.12f);
-        Rlgl.Vertex2f(0f, h * 0.80f);
-        Rlgl.Vertex2f(w * 0.50f, h * 0.65f);
-        Rlgl.Vertex2f(w * 0.50f, 0f);
-
-        Rlgl.End();
-
-        // 2. Кулак / кисть руки (тон кожи, передний конец руки)
-        byte fTopR = fistCol.R, fTopG = fistCol.G, fTopB = fistCol.B;
-        byte fLeftR = (byte)(fistCol.R * 0.84f), fLeftG = (byte)(fistCol.G * 0.84f), fLeftB = (byte)(fistCol.B * 0.84f);
-        byte fRightR = (byte)(fistCol.R * 0.70f), fRightG = (byte)(fistCol.G * 0.70f), fRightB = (byte)(fistCol.B * 0.70f);
-
-        Rlgl.Begin((int)DrawMode.Quads);
-
-        // Верхний торец кулака (+Y)
-        Rlgl.Color4ub(fTopR, fTopG, fTopB, 255);
-        Rlgl.Vertex2f(0f, -h * 0.48f);
-        Rlgl.Vertex2f(-w * 0.46f, -h * 0.35f);
-        Rlgl.Vertex2f(0f, -h * 0.22f);
-        Rlgl.Vertex2f(w * 0.46f, -h * 0.35f);
-
-        // Левая грань кулака
-        Rlgl.Color4ub(fLeftR, fLeftG, fLeftB, 255);
-        Rlgl.Vertex2f(-w * 0.46f, -h * 0.35f);
-        Rlgl.Vertex2f(-w * 0.46f, -0.02f);
-        Rlgl.Vertex2f(0f, h * 0.10f);
-        Rlgl.Vertex2f(0f, -h * 0.22f);
-
-        // Правая грань кулака
-        Rlgl.Color4ub(fRightR, fRightG, fRightB, 255);
-        Rlgl.Vertex2f(0f, -h * 0.22f);
-        Rlgl.Vertex2f(0f, h * 0.10f);
-        Rlgl.Vertex2f(w * 0.46f, -0.02f);
-        Rlgl.Vertex2f(w * 0.46f, -h * 0.35f);
-
-        Rlgl.End();
-
-        Rlgl.PopMatrix();
-        Rlgl.SetTexture(0);
-    }
 }

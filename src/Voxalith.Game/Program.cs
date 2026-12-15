@@ -147,17 +147,20 @@ public static class Program {
         Fonts.Load();
         RegisterTiles();
 
+        var atlasScreen = new AtlasScreen();
         GameSession? session = null;
         WorldRenderer? renderer = null;
         int frames = 0;
         // Кадры после TakeScreenshot: файл пишется только на следующем EndDrawing.
         int _autoshotDrainFrames = 0;
         bool cursorCaptured = false;
+        bool leavingAtlas = false;
         float pauseDebounce = 0f;
         float clientInvSyncTimer = 0f;
 
         if (autoshotFile != null) {
             session = GameSession.NewGame(12345, headless: false);
+            session.Transient = true;
             renderer = new WorldRenderer(session);
             // Отладочные параметры кадра: --shot-time 0..1, --shot-look yaw° pitch°, --shot-pos x y z
             var ci = System.Globalization.CultureInfo.InvariantCulture;
@@ -416,11 +419,18 @@ public static class Program {
                 continue;
             }
 
-            if (Raylib.IsKeyPressed(KeyBinds.ToggleDebug)) {
+            bool readingMap = session.Ui == UiState.Atlas;
+            if (!readingMap && Raylib.IsKeyPressed(KeyBinds.ToggleDebug)) {
                 Hud.ShowDebugInfo = !Hud.ShowDebugInfo;
             }
 
             var input = ReadInput(session.Ui, pauseDebounce);
+            if (leavingAtlas) {
+                // Closing by clicking a UI button must not start mining or yank the camera.
+                input.MouseDX = input.MouseDY = 0;
+                input.AttackPressed = input.AttackHeld = input.UsePressed = input.UseHeld = false;
+                leavingAtlas = Raylib.IsMouseButtonDown(MouseButton.Left) || Raylib.IsMouseButtonDown(MouseButton.Right);
+            }
             if (input.Pause) pauseDebounce = 0.25f;
             CrashDiag("01_pre_tick");
             session.Tick(dt, input);
@@ -443,7 +453,7 @@ public static class Program {
 
             // Автосейв раз в AutosaveInterval секунд игрового времени.
             session.AutosaveTimer -= dt;
-            if (session.AutosaveTimer <= 0f) {
+            if (!session.Transient && session.AutosaveTimer <= 0f) {
                 session.AutosaveTimer = GameSession.AutosaveInterval;
                 try {
                     session.SaveTo(SaveSystem.SavePath);
@@ -543,6 +553,7 @@ public static class Program {
                     }
                     CrashDiag("10_pre_hud");
                     Hud.Draw(session, dt);
+                    if (session.Ui == UiState.Playing && !Hud.ShowDebugInfo) AtlasScreen.DrawGuide(session);
                     CrashDiag("11_post_hud");
                     break;
                 case UiState.Chat:
@@ -678,6 +689,23 @@ public static class Program {
                         renderer = null;
                     }
                     break;
+                case UiState.Atlas:
+                    if (cursorCaptured) {
+                        Raylib.EnableCursor();
+                        cursorCaptured = false;
+                    }
+                    if (!readingMap) atlasScreen.Open(session);
+                    atlasScreen.Draw(session, readingMap ? AtlasInput.Read() : default);
+                    if (session.Ui == UiState.Playing) {
+                        pauseDebounce = 0.2f;
+                        leavingAtlas = true;
+                        if (Raylib.IsWindowFocused()) {
+                            Raylib.DisableCursor();
+                            cursorCaptured = true;
+                        }
+                    }
+                    if (Raylib.IsKeyPressed(KeyboardKey.F2)) TakeGameScreenshot(session);
+                    break;
                 case UiState.Inventory:
                     if (cursorCaptured) {
                         Raylib.EnableCursor();
@@ -745,7 +773,8 @@ public static class Program {
         // зависания — ресурсы текли до смерти процесса.
         try { renderer?.Dispose(); renderer = null; } catch (Exception ex) { FlushCrashLog(ex); }
         try { session?.World?.Dispose(); session = null; } catch (Exception ex) { FlushCrashLog(ex); }
-        SaveSystem.SaveSettings();
+        atlasScreen.Dispose();
+        if (!args.Contains("--autoshot")) SaveSystem.SaveSettings();
         SoundSystem.Shutdown();
         TextureAtlas.Unload();
         Fonts.Unload();
@@ -765,7 +794,9 @@ public static class Program {
     };
 
     private static PlayerInput ReadInput(UiState uiState, float pauseDebounce) {
-        if (uiState == UiState.Chat) {
+        if (uiState == UiState.Playing && Raylib.IsKeyPressed(KeyBinds.Atlas))
+            return new PlayerInput { OpenAtlas = true, HotbarSlot = -1 };
+        if (uiState is UiState.Chat or UiState.Atlas) {
             return new PlayerInput();
         }
 
@@ -795,6 +826,7 @@ public static class Program {
             JumpPressed = Raylib.IsKeyPressed(KeyBinds.Jump),
             Crouch = Raylib.IsKeyDown(KeyBinds.Crouch),
             Sprint = Raylib.IsKeyDown(KeyBinds.Sprint) || Raylib.IsKeyDown(KeyboardKey.LeftControl) || _doubleTapSprint,
+            SwapHands = Raylib.IsKeyPressed(KeyBinds.SwapHands),
             Drop = Raylib.IsKeyPressed(KeyBinds.Drop),
             PickBlock = Raylib.IsMouseButtonPressed(MouseButton.Middle),
             AttackHeld = Raylib.IsMouseButtonDown(MouseButton.Left),

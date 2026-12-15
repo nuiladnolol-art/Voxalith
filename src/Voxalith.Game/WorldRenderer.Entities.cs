@@ -33,113 +33,9 @@ public sealed partial class WorldRenderer {
         return null;
     }
 
-    private static Color GetBlockMaterialColor(ushort blockId) {
-        if (blockId == GameData.BGrass.Id) return new Color(95, 170, 60, 255);
-        if (blockId == GameData.BDirt.Id || blockId == GameData.BFarmland.Id) return new Color(134, 96, 67, 255);
-        if (blockId == GameData.BStone.Id || blockId == GameData.BBedrock.Id) return new Color(128, 128, 128, 255);
-        if (blockId == GameData.BCobblestone.Id || blockId == GameData.BMossyCobblestone.Id) return new Color(110, 110, 115, 255);
-        if (blockId == GameData.BLog.Id) return new Color(103, 76, 45, 255);
-        if (blockId == GameData.BPlanks.Id || blockId == GameData.BDoorLower.Id || blockId == GameData.BDoorUpper.Id) return new Color(185, 148, 90, 255);
-        if (blockId == GameData.BLeaves.Id || blockId == GameData.BSapling.Id) return new Color(50, 140, 45, 255);
-        if (blockId == GameData.BSand.Id || blockId == GameData.BChiseledSandstone.Id) return new Color(225, 210, 145, 255);
-        if (blockId == GameData.BGravel.Id) return new Color(140, 135, 135, 255);
-        if (blockId == GameData.BGlass.Id) return new Color(210, 240, 255, 180);
-        if (blockId == GameData.BWater.Id) return new Color(60, 120, 235, 200);
-        if (blockId == GameData.BLava.Id || blockId == GameData.BFire.Id) return new Color(255, 110, 20, 255);
-        if (blockId == GameData.BCoalOre.Id) return new Color(45, 45, 45, 255);
-        if (blockId == GameData.BIronOre.Id) return new Color(190, 165, 145, 255);
-        if (blockId == GameData.BGoldOre.Id) return new Color(245, 215, 50, 255);
-        if (blockId == GameData.BDiamondOre.Id) return new Color(85, 230, 245, 255);
-        if (blockId == GameData.BObsidian.Id || blockId == GameData.BObsidianPillar.Id) return new Color(35, 25, 50, 255);
-        if (blockId == GameData.BWorkbench.Id) return new Color(150, 115, 70, 255);
-        if (blockId == GameData.BFurnace.Id) return new Color(105, 105, 110, 255);
-        if (blockId == GameData.BChest.Id) return new Color(165, 115, 55, 255);
-        if (blockId == GameData.BBed.Id || blockId == GameData.BBedHead.Id) return new Color(210, 45, 45, 255);
-        if (blockId == GameData.BTNT.Id) return new Color(220, 50, 40, 255);
-        if (blockId == GameData.BNetherrack.Id || blockId == GameData.BNetherBrick.Id) return new Color(125, 45, 45, 255);
-        if (blockId == GameData.BSoulSand.Id) return new Color(85, 60, 50, 255);
-        if (blockId == GameData.BGlowstone.Id) return new Color(245, 210, 100, 255);
-        if (blockId == GameData.BNetherQuartzOre.Id) return new Color(230, 225, 220, 255);
-        if (blockId == GameData.BEndStone.Id) return new Color(225, 228, 170, 255);
-        if (blockId == GameData.BEndPortalFrame.Id) return new Color(60, 100, 85, 255);
-        if (blockId == GameData.BEnderCrystal.Id) return new Color(220, 120, 255, 255);
-        if (blockId == GameData.BChorusPlant.Id || blockId == GameData.BChorusFlower.Id) return new Color(175, 125, 175, 255);
-        if (blockId == GameData.BWheatCrop.Id || blockId == GameData.BCarrotCrop.Id || blockId == GameData.BPotatoCrop.Id || blockId == GameData.BTallGrass.Id)
-            return new Color(110, 180, 55, 255);
-        if (blockId == GameData.BRedFlower.Id) return new Color(235, 45, 45, 255);
-        if (blockId == GameData.BYellowFlower.Id) return new Color(250, 225, 45, 255);
-        if (blockId == GameData.BJukebox.Id) return new Color(135, 95, 60, 255);
-        return new Color(145, 145, 150, 255);
-    }
-
     private void DrawHeldItemModel(int itemId, Vector3 itemPos, Vector3 light, Vector3 worldPos, bool isOffhand = false) {
-        if (itemId <= 0) return;
-
-        // 1. Блок в руке
-        if (GameData.TryGetBlock((ushort)itemId, out var bDef) || (GameData.TryGetBlockByItem((ushort)itemId, out var bDef2) && (bDef = bDef2) != null)) {
-            if (bDef.Id == GameData.BTorch.Id) {
-                Raylib.DrawCube(itemPos, 0.05f, 0.26f, 0.05f, ShadeColor(new Color(135, 95, 55, 255), light, worldPos));
-                Raylib.DrawCube(itemPos + new Vector3(0f, 0.12f, 0f), 0.07f, 0.08f, 0.07f, new Color(255, 220, 70, 255));
-                Raylib.DrawCube(itemPos + new Vector3(0f, 0.13f, 0f), 0.04f, 0.06f, 0.04f, new Color(255, 110, 20, 255));
-            } else {
-                Color bCol = GetBlockMaterialColor(bDef.Id);
-                float bSz = isOffhand ? 0.16f : 0.22f;
-                Raylib.DrawCube(itemPos, bSz, bSz, bSz, ShadeColor(bCol, light, worldPos));
-            }
-            return;
-        }
-
-        // 2. Инструменты, оружие и предметы
-        if (GameData.Items.TryGetValue((ushort)itemId, out var idef)) {
-            var vis = GetHeldItemVisual(idef);
-            Color handleCol = ShadeColor(new Color(125, 85, 45, 255), light, worldPos);
-            Color headCol = ShadeColor(vis.MaterialColor, light, worldPos);
-
-            if (vis.Shape == HeldItemShape.Sword) {
-                Raylib.DrawCube(itemPos - new Vector3(0f, 0.08f, 0f), 0.04f, 0.14f, 0.04f, handleCol);
-                Raylib.DrawCube(itemPos, 0.14f, 0.03f, 0.06f, headCol);
-                Raylib.DrawCube(itemPos + new Vector3(0f, 0.18f, 0f), 0.07f, 0.34f, 0.03f, headCol);
-            } else if (vis.Shape == HeldItemShape.Pickaxe) {
-                Raylib.DrawCube(itemPos, 0.04f, 0.38f, 0.04f, handleCol);
-                Raylib.DrawCube(itemPos + new Vector3(0f, 0.17f, 0f), 0.24f, 0.06f, 0.06f, headCol);
-            } else if (vis.Shape == HeldItemShape.Axe) {
-                Raylib.DrawCube(itemPos, 0.04f, 0.38f, 0.04f, handleCol);
-                Raylib.DrawCube(itemPos + new Vector3(0.07f, 0.14f, 0f), 0.12f, 0.12f, 0.05f, headCol);
-            } else if (vis.Shape == HeldItemShape.Shovel) {
-                Raylib.DrawCube(itemPos, 0.04f, 0.38f, 0.04f, handleCol);
-                Raylib.DrawCube(itemPos + new Vector3(0f, 0.17f, 0f), 0.11f, 0.12f, 0.03f, headCol);
-            } else if (vis.Shape == HeldItemShape.Hoe) {
-                Raylib.DrawCube(itemPos, 0.04f, 0.38f, 0.04f, handleCol);
-                Raylib.DrawCube(itemPos + new Vector3(0.06f, 0.17f, 0f), 0.12f, 0.05f, 0.04f, headCol);
-            } else if (itemId == GameData.BowItem.Id) {
-                Raylib.DrawCube(itemPos, 0.05f, 0.38f, 0.08f, handleCol);
-                Raylib.DrawCube(itemPos + new Vector3(0f, 0f, 0.04f), 0.02f, 0.36f, 0.01f, ShadeColor(Color.White, light, worldPos));
-            } else if (itemId == GameData.TorchItem.Id) {
-                Raylib.DrawCube(itemPos, 0.05f, 0.26f, 0.05f, handleCol);
-                Raylib.DrawCube(itemPos + new Vector3(0f, 0.12f, 0f), 0.07f, 0.08f, 0.07f, new Color(255, 220, 70, 255));
-                Raylib.DrawCube(itemPos + new Vector3(0f, 0.13f, 0f), 0.04f, 0.06f, 0.04f, new Color(255, 110, 20, 255));
-            } else if (itemId == GameData.AppleItem.Id || itemId == GameData.GoldenAppleItem.Id) {
-                Color aCol = itemId == GameData.GoldenAppleItem.Id ? new Color(255, 215, 0, 255) : new Color(225, 45, 40, 255);
-                Raylib.DrawCube(itemPos, 0.13f, 0.13f, 0.13f, ShadeColor(aCol, light, worldPos));
-                Raylib.DrawCube(itemPos + new Vector3(0f, 0.08f, 0f), 0.02f, 0.04f, 0.02f, handleCol);
-            } else if (itemId == GameData.BreadItem.Id) {
-                Raylib.DrawCube(itemPos, 0.11f, 0.09f, 0.22f, ShadeColor(new Color(205, 145, 75, 255), light, worldPos));
-            } else if (itemId == GameData.RawBeefItem.Id || itemId == GameData.CookedBeefItem.Id || itemId == GameData.RawPorkItem.Id || itemId == GameData.CookedPorkItem.Id) {
-                Color mCol = (itemId == GameData.CookedBeefItem.Id || itemId == GameData.CookedPorkItem.Id) ? new Color(145, 75, 50, 255) : new Color(215, 95, 95, 255);
-                Raylib.DrawCube(itemPos, 0.14f, 0.07f, 0.18f, ShadeColor(mCol, light, worldPos));
-            } else if (itemId == GameData.EnderPearlItem.Id || itemId == GameData.EyeOfEnderItem.Id) {
-                Color pCol = itemId == GameData.EyeOfEnderItem.Id ? new Color(75, 205, 145, 255) : new Color(35, 135, 125, 255);
-                Raylib.DrawCube(itemPos, 0.12f, 0.12f, 0.12f, ShadeColor(pCol, light, worldPos));
-            } else if (itemId == GameData.TotemItem.Id) {
-                Raylib.DrawCube(itemPos, 0.09f, 0.18f, 0.06f, new Color(255, 215, 40, 255));
-                Raylib.DrawCube(itemPos + new Vector3(0f, 0.04f, 0f), 0.18f, 0.05f, 0.04f, new Color(110, 225, 140, 255));
-            } else if (itemId == GameData.IronIngotItem.Id || itemId == GameData.GoldIngotItem.Id) {
-                Color ingCol = itemId == GameData.GoldIngotItem.Id ? new Color(250, 220, 50, 255) : new Color(225, 225, 230, 255);
-                Raylib.DrawCube(itemPos, 0.09f, 0.06f, 0.18f, ShadeColor(ingCol, light, worldPos));
-            } else {
-                Raylib.DrawCube(itemPos, 0.11f, 0.22f, 0.11f, headCol);
-            }
-        }
+        float size = itemId == GameData.ShieldItem.Id ? .52f : isOffhand ? .32f : .40f;
+        ItemModels.DrawWorld(itemId, itemPos, size, isOffhand ? -.16f : .28f, ShadeColor(Color.White, light, worldPos), held: true);
     }
 
     private void DrawSinglePlayerModel(Camera3D camera, float time, string name, Vector3 pos, float yaw, float pitch, bool isMoving, bool isSneaking, float health, int selectedItemId, int offhandItemId, int helmetId, int chestId, int legsId, int bootsId, float armSwingTimer, float hurtTimer, string skinName, bool isBlocking = false) {
@@ -212,8 +108,7 @@ public sealed partial class WorldRenderer {
         if (offhandItemId > 0) {
             if (offhandItemId == GameData.ShieldItem.Id) {
                 var shieldPos = isBlocking ? new Vector3(-0.06f, 0.10f, 0.42f) : (lArmPos + new Vector3(0f, -0.05f, 0.16f));
-                Raylib.DrawCube(shieldPos, 0.36f, 0.48f, 0.06f, ShadeColor(new Color(155, 140, 115, 255), light, pos));
-                Raylib.DrawCube(shieldPos + new Vector3(0f, 0f, 0.035f), 0.10f, 0.10f, 0.02f, ShadeColor(new Color(200, 200, 205, 255), light, pos));
+                DrawHeldItemModel(offhandItemId, shieldPos, light, pos, isOffhand: true);
             } else {
                 var offPos = lArmPos + new Vector3(0f, -0.22f, 0.20f);
                 DrawHeldItemModel(offhandItemId, offPos, light, pos, isOffhand: true);
@@ -358,6 +253,10 @@ public sealed partial class WorldRenderer {
         foreach (var arr in _world.Arrows) {
             if (!arr.Alive) continue;
             var arrLight = GetLightFactor(arr.Position);
+            if (!(arr.IsEnderPearl || arr.IsEyeOfEnder || arr.IsSlimeSpit || arr.IsFire)) {
+                ItemModels.DrawArrowFlight(arr.Position,arr.Velocity,ShadeColor(Color.White,arrLight,arr.Position));
+                continue;
+            }
             var fwd = arr.Velocity.LengthSquared() > 0.01f ? Vector3.Normalize(arr.Velocity) : Vector3.UnitZ;
             Color bodyCol, tipCol, backCol;
             if (arr.IsSlimeSpit) {
@@ -406,14 +305,11 @@ public sealed partial class WorldRenderer {
 
             DrawSoftShadow(p.Position, 0.22f);
 
-            float bob = MathF.Sin(p.BobPhase + (float)Raylib.GetTime() * 3f) * 0.12f;
-            var pos = p.Position + new Vector3(0f, bob + 0.25f, 0f);
-            byte tile = TextureAtlas.ItemTile(p.Definition.Id);
-            var src = TextureAtlas.TilePixelRect(tile);
-
-            var light = GetLightFactor(p.Position);
-            Color tint = ShadeColor(Color.White, light, p.Position);
-            Raylib.DrawBillboardRec(camera, TextureAtlas.Atlas, src, pos, new Vector2(0.4f, 0.4f), tint);
+            float time = (float)Raylib.GetTime();
+            float bob = MathF.Sin(p.BobPhase + time * 3f) * .065f;
+            var pos = p.Position + new Vector3(0f, bob + .27f, 0f);
+            Color tint = ShadeColor(Color.White, GetLightFactor(p.Position), p.Position);
+            ItemModels.DrawWorld(p.Definition.Id, pos, .36f, p.BobPhase + time * 1.25f, tint);
         }
     }
 

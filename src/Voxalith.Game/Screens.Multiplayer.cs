@@ -429,7 +429,7 @@ public static partial class Screens {
                 }
 
                 // Инициализируем локальный игровой мир с полученным сидом
-                var newSession = GameSession.NewGame(client.ReceivedSeed, headless: false);
+                var newSession = GameSession.NewGame(client.ReceivedSeed, headless: false, client.ReceivedTerrain);
                 newSession.GameMode = (GameMode)client.ReceivedGamemode;
                 newSession.CheatsEnabled = client.ReceivedCheats;
                 newSession.KeepInventory = client.ReceivedKeepInventory;

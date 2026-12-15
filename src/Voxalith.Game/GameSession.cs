@@ -6,7 +6,7 @@ using Voxalith.Core.World;
 
 namespace Voxalith.Game;
 
-public enum UiState { Playing, Inventory, Crafting, Paused, Workbench, Furnace, Chest, Loading, Death, Chat, Credits }
+public enum UiState { Playing, Inventory, Crafting, Paused, Workbench, Furnace, Chest, Loading, Death, Chat, Credits, Atlas }
 public enum Dimension {
     Terra = 0,
     Infernum = 1,
@@ -33,6 +33,9 @@ public sealed class GameSession : IDisposable {
     public Camera3D Camera;
     public UiState Ui;
     public bool Headless;
+    internal TrailAtlas Atlas = new();
+    // Never save a guest's replica or an automated screenshot over the last local world.
+    internal bool Transient;
 
     public GameMode GameMode = GameMode.Survival;
     public bool KeepInventory = false;
@@ -177,9 +180,12 @@ public sealed class GameSession : IDisposable {
 
     public int CameraPerspective = 0; // 0 = 1st person, 1 = 3rd person back, 2 = 3rd person front
 
-    public static GameSession NewGame(int seed, bool headless) {
+    public static GameSession NewGame(int seed, bool headless) =>
+        NewGame(seed, headless, TerrainRevision.Wetlands);
+
+    public static GameSession NewGame(int seed, bool headless, TerrainRevision revision) {
         var session = new GameSession(headless) {
-            World = new GameWorld(seed),
+            World = new GameWorld(seed, revision),
             DayNight = new DayNightCycle(),
             Player = new Player { Name = !string.IsNullOrEmpty(Screens.PlayerNick) ? Screens.PlayerNick : "Player" },
             MasterSeed = seed,
@@ -262,6 +268,7 @@ public sealed class GameSession : IDisposable {
 
     public void BindNetworkSink(IWorldNetworkSink? sink) {
         NetworkSink = sink;
+        if (sink?.IsRemoteClient == true) Transient = true;
         if (World != null) World.NetworkSink = sink;
         if (OverworldWorld != null) OverworldWorld.NetworkSink = sink;
         if (NetherWorld != null) NetherWorld.NetworkSink = sink;
@@ -270,13 +277,14 @@ public sealed class GameSession : IDisposable {
     }
 
     private GameWorld CreateDimensionWorld(int seed, Dimension dim) =>
-        new GameWorld(seed) { Dimension = dim, NetworkSink = NetworkSink };
+        new GameWorld(seed, World.Generator.Revision) { Dimension = dim, NetworkSink = NetworkSink };
 
     // ── Тик ──────────────────────────────────────────────────────────────────
 
     public void SwitchDimension(Dimension targetDim) {
         if (World.Dimension == targetDim) return;
         var fromDim = World.Dimension;
+        var departure = Player.Position;
 
         // Сохраняем текущий мир в соответствующее поле
         switch (World.Dimension) {
@@ -388,6 +396,11 @@ public sealed class GameSession : IDisposable {
                 Player.PortalLocked = true;
                 AddMessage("Вы вернулись в Терру!");
             }
+        }
+        if (fromDim != World.Dimension) {
+            Atlas.Passage(fromDim, departure);
+            if (fromDim == Dimension.Infernum || World.Dimension == Dimension.Infernum)
+                Atlas.Passage(World.Dimension, Player.Position);
         }
         Player.Dimension = World.Dimension;
         Player.HighestYInAir = Player.Position.Y;
@@ -604,6 +617,11 @@ public sealed class GameSession : IDisposable {
     }
 
     public void Tick(float dt, in PlayerInput input) {
+        bool isMultiplayer = GameServer.Active != null || GameClient.Active != null;
+        if (Ui == UiState.Atlas && !isMultiplayer) {
+            Atlas.Survey(World, Player.Position);
+            return; // no time, loot decay or simulation while studying the map solo
+        }
         TotalPlaySeconds += dt;
         for (int i = 0; i < _messages.Count; i++)
             _messages[i] = (_messages[i].Text, _messages[i].Age + dt);
@@ -611,7 +629,6 @@ public sealed class GameSession : IDisposable {
         if (TitleTimer > 0f) TitleTimer = MathF.Max(0f, TitleTimer - dt);
         if (ActionbarTimer > 0f) ActionbarTimer = MathF.Max(0f, ActionbarTimer - dt);
 
-        bool isMultiplayer = GameServer.Active != null || GameClient.Active != null;
         if (!isMultiplayer && (Ui == UiState.Paused || Ui == UiState.Death || Ui == UiState.Credits)) return;
 
         // Погодный цикл (дождь, гроза, ясная погода)
@@ -713,7 +730,7 @@ public sealed class GameSession : IDisposable {
             }
             if (input.OpenInventory) Ui = UiState.Inventory;
             else if (input.Pause) Ui = UiState.Paused;
-        } else if (Ui != UiState.Chat && Ui != UiState.Death) {
+        } else if (Ui != UiState.Chat && Ui != UiState.Death && Ui != UiState.Atlas) {
             if (input.OpenInventory || input.Pause) {
                 Screens.ReturnHeld(this);   // предмет «из руки» и предметы крафта вернуть в инвентарь
                 Ui = UiState.Playing;
@@ -731,6 +748,8 @@ public sealed class GameSession : IDisposable {
         World.TickEndSlime(dt, Player, this, endIslandCenter, endIslandTop);
         World.TickTrueVoidBoss(dt, Player, this);
 
+        if (Ui == UiState.Playing && input.OpenAtlas && !IsSleeping) Ui = UiState.Atlas;
+        if (Ui is UiState.Playing or UiState.Atlas) Atlas.Survey(World, Player.Position);
         DayNight.Tick(dt);
         // Фактор неба — uniform шейдера, меши не пересобираются при смене дня.
 
@@ -748,6 +767,7 @@ public sealed class GameSession : IDisposable {
         if (Ui == UiState.Death) return;
         Screens.ReturnHeld(this);
         LastDeathPos = Player.Position;
+        Atlas.Died(Dimension, LastDeathPos, !KeepInventory);
         if (string.IsNullOrEmpty(LastDeathCause) || LastDeathCause == "Неизвестная причина") {
             LastDeathCause = message;
         }

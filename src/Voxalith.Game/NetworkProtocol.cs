@@ -74,7 +74,8 @@ public enum PacketType : byte {
     BlockReject = 30,
     RequestFurnace = 31,
     InventoryAction = 32,
-    HarvestCrop = 33
+    HarvestCrop = 33,
+    SwampTotem = 34
 }
 
 public enum InventoryActionType : byte {
@@ -143,9 +144,15 @@ public static class NetworkProtocol {
             w.Write(playerName);
             w.Write(version);
             w.Write(skinName);
+            w.Write((byte)TerrainRevision.Wetlands); // старшие доступные правила генерации у клиента
         });
 
-    public static byte[] WriteWelcome(int clientId, int seed, float timeOfDay, bool cheatsEnabled, int gamemode, bool keepInventory) =>
+    // Пакеты прежней версии заканчиваются после skinName / keepInventory.
+    internal static TerrainRevision ReadTerrainRevision(BinaryReader r) =>
+        r.BaseStream.Position == r.BaseStream.Length ? TerrainRevision.Classic : (TerrainRevision)r.ReadByte();
+
+    public static byte[] WriteWelcome(int clientId, int seed, float timeOfDay, bool cheatsEnabled, int gamemode,
+                                      bool keepInventory, TerrainRevision revision) =>
         BuildPacket(PacketType.Welcome, w => {
             w.Write(clientId);
             w.Write(seed);
@@ -153,6 +160,7 @@ public static class NetworkProtocol {
             w.Write(cheatsEnabled);
             w.Write(gamemode);
             w.Write(keepInventory);
+            w.Write((byte)revision);
         });
 
     public static byte[] WriteGameRuleSync(string rule, bool value) =>
@@ -209,6 +217,8 @@ public static class NetworkProtocol {
             w.Write(targetId);
             w.Write(damage);
         });
+
+    public static byte[] WriteSwampTotem(byte slot) => BuildPacket(PacketType.SwampTotem, w => w.Write(slot));
 
     public static byte[] WriteHarvestCrop(Vec3i cell, Dimension dimension) =>
         BuildPacket(PacketType.HarvestCrop, w => {

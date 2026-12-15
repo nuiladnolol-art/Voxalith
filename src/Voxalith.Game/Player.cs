@@ -42,7 +42,11 @@ public sealed partial class Player {
     private int _selectedSlot;
     public int SelectedSlot {
         get => _selectedSlot;
-        set => _selectedSlot = Math.Clamp(value, 0, 8);
+        set {
+            int slot=Math.Clamp(value,0,8);
+            if(slot!=_selectedSlot) Hands.Cancel();
+            _selectedSlot=slot;
+        }
     }
     public float HealthRegenTimer;
     public float BreakProgress;
@@ -111,6 +115,22 @@ public sealed partial class Player {
     public float InvulnerabilityTimer { get; set; }
     public float TotemFreezeTimer { get; set; }
     public float BowCharge { get; set; }
+    internal bool HasBowAmmo => (OffhandItem?.Id == GameData.ArrowItem.Id && OffhandCount > 0)
+                               || Inventory.CountOf(GameData.ArrowItem) > 0;
+    internal float BowReleasePose { get; private set; }
+    internal float BowLastDraw { get; private set; }
+
+    internal void UpdateBowReleasePose(float previousCharge, float dt, bool holdingBow) {
+        const float releaseSeconds = .16f;
+        if (!holdingBow || BowCharge > 0f) {
+            BowReleasePose = 0f;
+        } else if (previousCharge > .03f) {
+            BowLastDraw = previousCharge;
+            BowReleasePose = 1f;
+        } else {
+            BowReleasePose = Math.Max(0f,BowReleasePose - dt/releaseSeconds);
+        }
+    }
     public bool IsBlocking { get; set; }
     public float PortalTimer { get; set; }
     public bool PortalLocked { get; set; }   // Блокирует повторный вход, пока игрок не покинет порталы
@@ -128,6 +148,7 @@ public sealed partial class Player {
     public float ViewmodelSwayY;
     public float ViewmodelSwayRot;
     public float EquipProgress = 1.0f;
+    internal readonly ViewmodelMotion Hands = new();
     public float BlockTransition; // Плавный переход стойки щита
     private bool _wasInWater;
 
@@ -407,6 +428,8 @@ public sealed partial class Player {
         Yaw -= mdx * sensitivity;
         Pitch -= mdy * sensitivity;
         Pitch = Math.Clamp(Pitch, -1.55f, 1.55f);
+        if (!Hands.Main.Initialized) Hands.Main.Step(0f,SelectedItem);
+        if (!Hands.Off.Initialized) Hands.Off.Step(0f,OffhandItem);
         int prevSlot = SelectedSlot;
         if (input.Scroll != 0) {
             SelectedSlot = (SelectedSlot - input.Scroll) % 9;
@@ -428,7 +451,8 @@ public sealed partial class Player {
         }
 
         // Быстрая смена предмета между основной и второй рукой по назначенной клавише
-        if (Raylib_cs.Raylib.IsKeyPressed(KeyBinds.SwapHands)) {
+        if (input.SwapHands) {
+            Hands.Cancel();
             SwapMainAndOffhand();
             EquipProgress = 0f;
             int itemId = SelectedItem?.Id ?? 0;
@@ -597,6 +621,8 @@ public sealed partial class Player {
         SwingMarker = MathF.Max(0f, SwingMarker - dt);
         if (input.AttackPressed) {
             SwingMarker = AttackCooldown;
+            if (!(hasTarget && (GameData.IsPickaxe(SelectedItem?.Id??0) || GameData.IsShovel(SelectedItem?.Id??0) || GameData.IsAxe(SelectedItem?.Id??0))))
+                Hands.Start(ViewmodelMotion.Gesture.Swing,SelectedSlot);
             int itemId = SelectedItem?.Id ?? 0;
             GameClient.Active?.SendAction(PlayerActionType.SwingArm, itemId);
             GameServer.Active?.BroadcastHostAction(PlayerActionType.SwingArm, itemId);
@@ -606,6 +632,7 @@ public sealed partial class Player {
             BreakTarget = new Vec3i(int.MinValue, int.MinValue, int.MinValue);
             BreakProgress = 0f;
             BreakDuration = 0f;
+            Hands.Start(ViewmodelMotion.Gesture.Swing,SelectedSlot);
             if (targetedPlayerId != -1) AttackRemotePlayer(targetedPlayerId, session);
             else if (targetedAnimal != null) AttackAnimal(world, session);
             else if (targetedHostile != null) AttackHostile(targetedHostile, world, session);
@@ -616,6 +643,7 @@ public sealed partial class Player {
             if (hasTarget && GameData.TryGetBlock(world.GetVoxel(hit).TypeId, out var targetBlock)) {
                 if (session.GameMode == GameMode.Creative) {
                     BreakBlock(world, session, hit, targetBlock);
+                    Hands.Start(ViewmodelMotion.Gesture.MineContact,SelectedSlot);
                     BreakProgress = 0f;
                     BreakDuration = 0f;
                     BreakTarget = new Vec3i(int.MinValue, int.MinValue, int.MinValue);
@@ -643,6 +671,7 @@ public sealed partial class Player {
                         BreakProgress += dt;
                         if (BreakProgress >= breakTime) {
                             BreakBlock(world, session, BreakTarget, targetBlk);
+                            Hands.Start(ViewmodelMotion.Gesture.MineContact,SelectedSlot);
                             BreakProgress = 0f;
                             BreakDuration = 0f;
                             BreakGraceTimer = 0f;
@@ -786,6 +815,7 @@ public sealed partial class Player {
                 var targetVox = world.GetVoxel(session.TargetBlock);
                 if (Crops.TryHarvest(world, session.TargetBlock, session.GameMode, SelectedItem == null)) {
                     SwingMarker = AttackCooldown;
+                    Hands.Start(ViewmodelMotion.Gesture.Use,SelectedSlot);
                     if (world.NetworkSink?.IsRemoteClient != true) SoundSystem.PlayDig(targetVox.TypeId);
                     wantUse = false;
                 } else if (targetVox.TypeId == GameData.BWorkbench.Id) {
@@ -901,6 +931,7 @@ public sealed partial class Player {
                         if (!world.IsSolidAt(above)) {
                             world.SetBlock(session.TargetBlock, GameData.BFarmland.Id);
                             SoundSystem.PlayDig(GameData.BDirt.Id);
+                            Hands.Start(ViewmodelMotion.Gesture.Use,SelectedSlot);
                             DamageSelectedTool(session); // мотыга изнашивается при вспашке
 
                             wantUse = false;
@@ -919,6 +950,7 @@ public sealed partial class Player {
                                     var planted = item.Id == GameData.WheatSeedsItem.Id ? GameData.BWheatCrop :
                                                   item.Id == GameData.CarrotItem.Id ? GameData.BCarrotCrop : GameData.BPotatoCrop;
                                     world.PlacePlacedBlock(cropPos, planted, 0);
+                                    Hands.Start(ViewmodelMotion.Gesture.Place,SelectedSlot);
                                     SoundSystem.PlayDig(GameData.BGrass.Id);
                                 }
                             }
@@ -937,6 +969,7 @@ public sealed partial class Player {
                                     var planted = item.Id == GameData.OakSaplingItem.Id ? GameData.BSapling :
                                                   item.Id == GameData.RedFlowerItem.Id ? GameData.BRedFlower : GameData.BYellowFlower;
                                     world.PlacePlacedBlock(plantPos, planted, 0);
+                                    Hands.Start(ViewmodelMotion.Gesture.Place,SelectedSlot);
                                     SoundSystem.PlayDig(GameData.BGrass.Id);
                                 }
                             }
@@ -955,18 +988,21 @@ public sealed partial class Player {
                                               targetVox.TypeId == GameData.BCarrotCrop.Id ? GameData.BCarrotCrop : GameData.BPotatoCrop;
                                     world.PlacePlacedBlock(session.TargetBlock, blk, nextStage);
                                     SoundSystem.PlayFertilize();
+                                    Hands.Start(ViewmodelMotion.Gesture.Use,SelectedSlot);
                                     session.AddMessage("Культура удобрена и подросла!");
                                 }
                             }
                         } else if (targetVox.TypeId == GameData.BSapling.Id) {
                             if (TryConsumeSelected(item, 1, session)) {
                                 SoundSystem.PlayFertilize();
+                                Hands.Start(ViewmodelMotion.Gesture.Use,SelectedSlot);
                                 world.GrowTree(session.TargetBlock);
                                 session.AddMessage("Саженец вырос в дерево!");
                             }
                         } else if (targetVox.TypeId == GameData.BGrass.Id) {
                             if (TryConsumeSelected(item, 1, session)) {
                                 SoundSystem.PlayFertilize();
+                                Hands.Start(ViewmodelMotion.Gesture.Use,SelectedSlot);
                                 for (int dx = -2; dx <= 2; dx++) {
                                     for (int dz = -2; dz <= 2; dz++) {
                                         if (Math.Abs(dx) + Math.Abs(dz) > 3) continue;
@@ -1086,6 +1122,7 @@ public sealed partial class Player {
                                         Inventory.InsertAt(SelectedSlot, new ItemEntry(GameData.NewItem(filledDef), 1));
                                     }
                                 }
+                                Hands.Start(ViewmodelMotion.Gesture.Scoop,SelectedSlot);
                                 session.AddMessage(isWater ? "Ведро наполнено водой" : "Ведро наполнено лавой");
                             }
                             wantUse = false;
@@ -1119,6 +1156,7 @@ public sealed partial class Player {
                                     Inventory.RemoveAt(SelectedSlot);
                                     Inventory.InsertAt(SelectedSlot, new ItemEntry(GameData.NewItem(GameData.BucketItem), 1));
                                 }
+                                Hands.Start(ViewmodelMotion.Gesture.Pour,SelectedSlot);
                                 session.AddMessage(item.Id == GameData.WaterBucketItem.Id ? "Вода вылита из ведра" : "Лава вылита из ведра");
                                 wantUse = false;
                             }
@@ -1201,22 +1239,8 @@ public sealed partial class Player {
                     } else if (item.Id == GameData.SwampTotemItem.Id) {
                         // Тотем Топей: ПКМ — призыв Болотного Стража в Болоте
                         wantUse = false;
-                        if (input.UsePressed) {
-                            var b = world.Generator.GetBiome((int)Position.X, 50, (int)Position.Z);
-                            if (b == BiomeType.Swamp) {
-                                if (session.GameMode == GameMode.Creative || TryConsumeSelected(item, 1)) {
-                                    var spawnPos = Position + Forward * 5.0f + new Vector3(0f, 1.0f, 0f);
-                                    world.HostileMobs.Add(new HostileMob(HostileType.SwampGuardian, spawnPos));
-                                    world.SwampBossSpawned = true;
-                                    SoundSystem.PlayThunder();
-                                    SoundSystem.PlayCreeperHiss();
-                                    world.SpawnCrit(spawnPos, 40);
-                                    session.AddMessage("§2Тотем Топей взывает к тьме! Болотный Страж восстаёт из трясины!");
-                                }
-                            } else {
-                                session.AddMessage("§2Тотем Топей можно использовать только в биоме Болота!");
-                            }
-                        }
+                        if (input.UsePressed && world.UseSwampTotem(session, this, Position, SelectedSlot) is { } notice)
+                            session.AddMessage(notice);
                     } else if (item.Id == GameData.MusicDiscItem.Id) {
                         wantUse = false;
                         if (input.UsePressed) {
@@ -1227,22 +1251,27 @@ public sealed partial class Player {
                         Vec3i targetPlace = (targetVox.TypeId == GameData.BWater.Id || targetVox.TypeId == GameData.BLava.Id)
                             ? session.TargetBlock
                             : placeCell;
-                        TryPlaceBlock(world, session, targetPlace, block!, item);
+                        if (TryPlaceBlock(world, session, targetPlace, block!, item))
+                            Hands.Start(ViewmodelMotion.Gesture.Place,SelectedSlot);
                     }
                 }
             }
         }
 
         // Логика стрельбы из лука (натягивание тетивы ПКМ и выстрел при отпускании)
+        float previousBowCharge = BowCharge;
         bool hasBowInHand = SelectedItem != null && SelectedItem.Id == GameData.BowItem.Id;
         if (hasBowInHand) {
             if (input.UseHeld) {
-                BowCharge = MathF.Min(1.0f, BowCharge + dt * 1.0f);
+                if (HasBowAmmo) {
+                    BowCharge = MathF.Min(1.0f, BowCharge + dt);
+                } else {
+                    BowCharge = 0f;
+                    if (input.UsePressed || previousBowCharge > 0f) session.AddMessage("Нет стрел!");
+                }
             } else if (BowCharge > 0.12f) {
                 // Выстрел
-                bool hasArrow = (OffhandItem != null && OffhandItem.Id == GameData.ArrowItem.Id && OffhandCount > 0) ||
-                                Inventory.CountOf(GameData.ArrowItem) > 0;
-                if (hasArrow) {
+                if (HasBowAmmo) {
                     if (OffhandItem != null && OffhandItem.Id == GameData.ArrowItem.Id && OffhandCount > 0) {
                         OffhandCount--;
                         if (OffhandCount <= 0) OffhandItem = null;
@@ -1272,6 +1301,8 @@ public sealed partial class Player {
         } else {
             BowCharge = 0f;
         }
+
+        UpdateBowReleasePose(previousBowCharge, dt, hasBowInHand);
 
         // Логика блокирования щитом
         bool hasShieldEquipped = (OffhandItem != null && OffhandItem.Id == GameData.ShieldItem.Id) ||
@@ -1304,6 +1335,7 @@ public sealed partial class Player {
         }
 
         TickVitals(dt, session);
+        Hands.Step(this,dt,(input.AttackHeld || input.AttackPressed) && hasTarget && BreakDuration>0f);
     }
 }
 

@@ -57,6 +57,11 @@ public sealed partial class WorldRenderer : IDisposable {
                     float bend = pow(fract(p.y), 2.0) * windStrength;
                     p.x += sin(time * 2.1 + ph) * 0.045 * bend;
                     p.z += cos(time * 1.9 + ph) * 0.031 * bend;
+                } else if (mat == 248) {
+                    float high = fract(p.y);
+                    float flicker = sin(9.0 * time + floor(p.z) + p.x * 3.1);
+                    p.x += high * flicker * 0.064;
+                    p.y += high * (flicker - 1.0) * 0.073;
                 } else if (mat == 253 && fract(p.y) > 0.5) {
                     // Трава/цветы: качается только верх стебля
                     float ph = floor(p.x) * 0.9 + floor(p.z) * 1.37;
@@ -106,6 +111,7 @@ public sealed partial class WorldRenderer : IDisposable {
         uniform float fogEnd;
         uniform int fogMode;          // 0 = атмосферный (цвет неба по направлению), 1 = плоский
         uniform int shadowsOn;
+        uniform int ultra;
         uniform sampler2D shadowMap;
         uniform mat4 lightVP;
         uniform float shadowTexel;
@@ -155,10 +161,17 @@ public sealed partial class WorldRenderer : IDisposable {
             vec2 st = c.xy * size - 0.5;
             vec2 base = floor(st);
             vec2 f = st - base;
+            // Compare each tap to the receiving plane at that texel, not to
+            // the center's depth. Avoids regular bands on flat banks and roofs.
+            vec3 plane = transpose(inverse(mat3(lightVP))) * n;
+            vec2 slope = abs(plane.z) > .001 ? clamp(-plane.xy / plane.z, vec2(-1.0), vec2(1.0)) : vec2(0.0);
             float s[16];
-            for (int y = 0; y < 4; y++)
-                for (int x = 0; x < 4; x++)
-                    s[y * 4 + x] = shadowTap((base + vec2(float(x) - 0.5, float(y) - 0.5)) * inv, z);
+            for (int y = 0; y < 4; y++) {
+                for (int x = 0; x < 4; x++) {
+                    vec2 uv = (base + vec2(float(x) - 0.5, float(y) - 0.5)) * inv;
+                    s[y * 4 + x] = shadowTap(uv, z + dot(uv-c.xy,slope));
+                }
+            }
             float sum = 0.0;
             for (int y = 0; y < 3; y++) {
                 for (int x = 0; x < 3; x++) {
@@ -181,16 +194,62 @@ public sealed partial class WorldRenderer : IDisposable {
             return normalize(vec3(-g.x, 1.0, -g.y));
         }
 
+        // Tiny floating leaves baked into the water surface, never a collision plane.
+        // Snap to the voxel pixel grid, then fade before the footprint can shimmer.
+        float pondHash(vec2 p) {
+            vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
+            q += dot(q,q.yzx+33.33);
+            return fract((q.x+q.y)*q.z);
+        }
+
+        vec4 pondLeaves(vec2 p) {
+            vec2 cell = floor(p);
+            float seed = pondHash(cell);
+            vec2 uv = (floor(fract(p)*16.0)+.5)/16.0;
+            vec2 q = uv - vec2(.38 + .24*seed, .32 + .36*fract(seed*17.0));
+            if (seed > .88) {
+                // A cutout along one side and a small highlight along the wet margin.
+                q *= sign(vec2(seed-.94, fract(seed*22.0)-.5));
+                float r2 = dot(q,q);
+                if (r2 < .065 && !(q.x > .0 && abs(q.y) < .39*q.x)) {
+                    vec3 lily = r2 > .045 ? vec3(.32,.52,.21) : vec3(.22,.43,.17);
+                    if (seed > .976 && r2 < .013) lily = r2 < .004 ? vec3(.97,.69,.21) : vec3(.93,.79,.77);
+                    return vec4(lily,1.);
+                }
+            }
+            float fleck = pondHash(floor(p*16.0));
+            if (seed > .36 && dot(q,q) + .5*fleck < .095)
+                return vec4(.43,.57,.22,.9);
+            return vec4(0.);
+        }
+
+        // Relief uses the artist's original luminance, never samples the neighbouring
+        // atlas cell, and fades out before the pixel footprint starts to shimmer.
+        float heightAt(ivec2 p, ivec2 origin) {
+            vec3 c = texelFetch(texture0, clamp(p, origin, origin + ivec2(15)), 0).rgb;
+            return dot(c, vec3(0.27, 0.60, 0.13));
+        }
+
+        vec3 carvedNormal(vec3 n, float amount) {
+            ivec2 p = ivec2(fragTexCoord * vec2(textureSize(texture0,0)));
+            ivec2 cell = (p / 16) * 16;
+            float dx = heightAt(p + ivec2(1,0),cell) - heightAt(p - ivec2(1,0),cell);
+            float dy = heightAt(p + ivec2(0,1),cell) - heightAt(p - ivec2(0,1),cell);
+            vec3 u = abs(n.x) > .5 ? vec3(0,0,1) : vec3(1,0,0);
+            vec3 v = abs(n.y) > .5 ? vec3(0,0,n.y) : vec3(0,-1,0);
+            return normalize(n - clamp(dx*u + dy*v, vec3(-.36), vec3(.36)) * (1.55*amount));
+        }
+
         void main() {
             // У граней посевов UV постоянны: берём точный цвет без анизотропной фильтрации.
-            vec4 texelColor = fragMat == M_CROP
+            vec4 texelColor = (fragMat == M_CROP || fragMat == M_FIRE || fragMat == 245)
                 ? texelFetch(texture0, ivec2(fragTexCoord * vec2(textureSize(texture0, 0))), 0)
                 : texture(texture0, fragTexCoord);
             if (texelColor.a < 0.05) discard;
 
             float sky = fragColor.r;       // чистый свет неба [0..1]
             float block = fragColor.g;     // блочный (факельный) свет [0..1]
-            float ao = fragColor.b;        // запечённая окклюзия углов (AO) [0..1]
+            float ao = fragMat == M_WATER ? 1.0 : fragColor.b;        // запечённая окклюзия углов (AO) [0..1]
             vec3 n = normalize(fragNormal);
             float faceShade = n.y > 0.5 ? 1.0 : (n.y < -0.5 ? 0.55 : (abs(n.x) > 0.5 ? 0.82 : 0.68));
             vec3 toCam = cameraPos - fragWorldPos;
@@ -247,14 +306,45 @@ public sealed partial class WorldRenderer : IDisposable {
 
             vec3 albedo = texelColor.rgb * colDiffuse.rgb;
             vec3 color = albedo * totalLight;
+            if (ultra == 1) {
+                float nearField = 1.0 - smoothstep(7.0, 26.0, dist);
+                if (fragMat == 255 && nearField > 0.0) {
+                    vec3 relief = carvedNormal(n, nearField);
+                    float raised = max(0.0,dot(relief,L)) - ndl;
+                    // Tangential micro-shadows ride on the existing sky and block light.
+                    color += albedo * (lightColor * raised * shadow * outdoor
+                          + ambient * (.28 * (relief.y - n.y)));
+                }
+                if (dimension == 0) {
+                    float sun = outdoor * shadow * max(0.0,L.y) * (1.0 - nightFactor);
+                    color *= mix(vec3(.86,.95,1.06), vec3(1.09,1.035,.97),
+                                 clamp(sun*1.65, 0.0, 1.0));
+                    if (foliage && fragMat != M_FIRE) {
+                        float rim = 1.0 - abs(dot(n,V));
+                        float tip = fragMat == M_CROP ? smoothstep(.04,.62,fract(fragWorldPos.y)) : .44;
+                        vec3 leafLight = vec3(1.0,.85,.29) * (.10 + .25*tip + .28*rim*rim);
+                        color += albedo * leafLight * sun;
+                        color *= mix(.84,1.12,tip);
+                    }
+                }
+                // Give creases weight while leaving open, sky-lit material readable.
+                color *= mix(.80,1.0,ao);
+                color = max(vec3(0), color);
+            }
             float alpha = texelColor.a;
 
             // ── Светящиеся материалы (HDR → bloom) ──
             float emissiveBoost = mix(1.0, 1.8, hdr);
             if (fragMat == M_LAVA) {
-                float pulse = 0.85 + 0.15 * sin(time * 1.4 + fragWorldPos.x * 0.6 + fragWorldPos.z * 0.45);
-                color = albedo * 1.25 * pulse * emissiveBoost;
-            } else if (fragMat == M_FIRE || fragMat == M_EMISSIVE) {
+                float pulse = 0.94 + 0.06 * sin(time * 1.4 + fragWorldPos.x * 0.6 + fragWorldPos.z * 0.45);
+                // Let only the hot fissures bloom. Amplifying every pixel erased
+                // the dark crust and produced an opaque, pale slab in HDR.
+                float hot = smoothstep(.28,.60,albedo.g);
+                color = albedo * pulse * mix(.94 + .27*hot, 1.02 + .83*hot, hdr);
+            } else if (fragMat == M_EMISSIVE) {
+                float glow = smoothstep(.59,.84,albedo.g);
+                color = albedo * mix(1.05,1.13 + .56*glow,hdr);
+            } else if (fragMat == M_FIRE) {
                 color = albedo * 1.15 * emissiveBoost;
             } else if (fragMat == M_PORTAL) {
                 float pulse = 0.8 + 0.2 * sin(time * 2.3 + fragWorldPos.y * 1.7);
@@ -264,6 +354,12 @@ public sealed partial class WorldRenderer : IDisposable {
             // ── Вода: отражение неба по Френелю + блик солнца ──
             if (fragMat == M_WATER && n.y > 0.5) {
                 vec3 wn = waterNormal(fragWorldPos.xz, time);
+                if (ultra == 1) {
+                    vec2 p = fragWorldPos.xz;
+                    float close = 1.0 - smoothstep(10.0,32.0,dist);
+                    wn = normalize(wn + close * vec3(.029*sin(13.0*p.x - 7.0*p.y + 2.5*time), 0,
+                        .036*cos(8.0*p.x + 11.0*p.y - 3.1*time)));
+                }
                 float viewAbove = step(fragWorldPos.y, cameraPos.y);
                 float ndv = clamp(dot(wn, V), 0.0, 1.0);
                 float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
@@ -272,11 +368,37 @@ public sealed partial class WorldRenderer : IDisposable {
                 vec3 refl = skyColor(R);
                 if (dimension != 0) refl = fogColor;
                 float reflAmt = fres * viewAbove * (0.25 + 0.75 * outdoor);
-                vec3 deep = albedo * totalLight * vec3(0.55, 0.80, 0.95);
+                int mask = int(fragColor.b * 255.0 + .5);
+                bool marsh = (mask & 16) != 0;
+                vec3 deep = albedo * totalLight * (marsh ? vec3(.55,.80,.57) : vec3(.55,.80,.95));
+                if (marsh) alpha = max(alpha,.79);
                 color = mix(deep, refl * (0.55 + 0.45 * outdoor), clamp(reflAmt, 0.0, 0.92));
+                if (ultra == 1 && viewAbove > 0.0) {
+                    // One bit for each solid bank. Intersect with local surface
+                    // coordinates, keeping the middle of even a one-block stream clear.
+                    vec2 cell = fract(fragWorldPos.xz);
+                    float edge = 1.0;
+                    if ((mask & 1) != 0) edge = min(edge,cell.x);
+                    if ((mask & 2) != 0) edge = min(edge,1.0-cell.x);
+                    if ((mask & 4) != 0) edge = min(edge,cell.y);
+                    if ((mask & 8) != 0) edge = min(edge,1.0-cell.y);
+                    float shore = 1.0 - smoothstep(0.0,.66,edge);
+                    float crest = sin(4.4*fragWorldPos.x + 1.6*time) * cos(5.0*fragWorldPos.z - time);
+                    float foam = (1.0-smoothstep(.015,.10,edge+.055*crest))*(.32+.18*crest);
+                    color += outdoor * ((marsh ? .07 : .14) + .32*fres) * refl;
+                    color += vec3(.032,.123,.09) * (.73*shore + .4) * skyL;
+                    color = mix(color, vec3(.73,.96,.91) * (ambient + lightColor*shadow*outdoor), foam);
+                    alpha = mix(alpha,.96,foam);
+                }
                 float spec = pow(max(dot(R, L), 0.0), 220.0);
                 color += lightColor * spec * shadow * outdoor * viewAbove * mix(1.5, 3.0, hdr);
                 alpha = mix(alpha, 1.0, clamp(fres * 0.85 * viewAbove, 0.0, 0.85));
+                if (marsh && ultra == 1 && viewAbove > 0.0 && dist < 38.0) {
+                    vec4 leaf = pondLeaves(fragWorldPos.xz);
+                    float coverage = leaf.a * (1.0-smoothstep(18.,38.,dist));
+                    color = mix(color, leaf.rgb * totalLight, coverage);
+                    alpha = mix(alpha,1.,coverage);
+                }
             } else if (fragMat == M_GLASS) {
                 vec3 R = reflect(-V, n);
                 float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 5.0);
@@ -293,6 +415,12 @@ public sealed partial class WorldRenderer : IDisposable {
                 fogCol = skyColor(-V);
                 float haze = 1.0 - exp(-dist * (0.0016 + overcast * 0.004));
                 fogF = max(fogF, haze * 0.28);
+                if (ultra == 1) {
+                    float opticalDepth = max(0.0,dist-6.0) * (.0055 + .004*overcast);
+                    float shaft = pow(max(0.0, dot(-V,sunDir)), 6.0);
+                    fogCol += sunsetColor * shaft * .28 * (1.0-nightFactor);
+                    fogF = max(fogF,1.0-exp(-opticalDepth));
+                }
             }
             finalColor = vec4(mix(color, fogCol, fogF), alpha);
         }
@@ -301,7 +429,7 @@ public sealed partial class WorldRenderer : IDisposable {
     private readonly Dictionary<string, int> _locs = new();
     private int Loc(string name) => _locs.TryGetValue(name, out int l) ? l : -1;
     private static readonly string[] UniformNames = {
-        "time", "windStrength", "dimension", "lightDir", "lightColor", "sunDir", "ambientTop", "ambientBottom",
+        "time", "windStrength", "ultra", "dimension", "lightDir", "lightColor", "sunDir", "ambientTop", "ambientBottom",
         "skyZenith", "skyHorizon", "sunsetColor", "sunsetAmount", "nightFactor", "overcast",
         "playerLightPos", "playerLightRadius", "creeperLightPos", "creeperLightRadius", "cameraPos",
         "fogColor", "fogStart", "fogEnd", "fogMode", "shadowsOn", "shadowMap", "lightVP", "shadowTexel", "hdr",
@@ -337,32 +465,6 @@ public sealed partial class WorldRenderer : IDisposable {
     private readonly List<(VoxelParticle Particle, Color Color)> _additiveParticlesBuf = new();
     private readonly List<GameChunk> _chunksBuf = new();
     private readonly List<(GameChunk Chunk, int DistSq)> _translucentChunks = new();
-
-    private enum HeldItemShape : byte { Default, Sword, Pickaxe, Axe, Shovel, Hoe }
-    private readonly record struct HeldItemVisual(Color MaterialColor, HeldItemShape Shape);
-    private static readonly Dictionary<ushort, HeldItemVisual> _heldItemVisualCache = new();
-
-    private static HeldItemVisual GetHeldItemVisual(Voxalith.Core.Inventory.ItemDefinition idef) {
-        if (_heldItemVisualCache.TryGetValue(idef.Id, out var cached)) return cached;
-        Color matCol = idef.Name switch {
-            _ when idef.Name.Contains("Алмаз") => new Color(85, 230, 245, 255),
-            _ when idef.Name.Contains("Золот") => new Color(245, 215, 50, 255),
-            _ when idef.Name.Contains("Желез") => new Color(220, 220, 225, 255),
-            _ when idef.Name.Contains("Камен") => new Color(130, 130, 135, 255),
-            _ => new Color(165, 125, 75, 255)
-        };
-        HeldItemShape shape = idef.Name switch {
-            _ when idef.Name.Contains("меч") => HeldItemShape.Sword,
-            _ when idef.Name.Contains("кирка") => HeldItemShape.Pickaxe,
-            _ when idef.Name.Contains("топор") => HeldItemShape.Axe,
-            _ when idef.Name.Contains("лопата") => HeldItemShape.Shovel,
-            _ when idef.Name.Contains("мотыга") => HeldItemShape.Hoe,
-            _ => HeldItemShape.Default
-        };
-        cached = new HeldItemVisual(matCol, shape);
-        _heldItemVisualCache[idef.Id] = cached;
-        return cached;
-    }
 
     private static Vector3[] GenerateStarField(int count) {
         var stars = new Vector3[count];
@@ -523,6 +625,7 @@ public sealed partial class WorldRenderer : IDisposable {
 
         SetF("time", (float)_session.TotalPlaySeconds);
         SetF("windStrength", SaveSystem.GraphicsQuality == SaveSystem.GraphicsPreset.Fast ? 0f : 1f + Atmosphere.Overcast * 1.6f);
+        SetI("ultra", SaveSystem.GraphicsQuality == SaveSystem.GraphicsPreset.Fabulous ? 1 : 0);
         SetI("dimension", (int)_world.Dimension);
         SetV3("lightDir", Atmosphere.LightDir);
         SetV3("lightColor", Atmosphere.LightColor);
@@ -571,9 +674,12 @@ public sealed partial class WorldRenderer : IDisposable {
         float fogStart, fogEnd;
         int fogMode = 1;
         if (isWater) {
-            fogVec = new Vector3(0.04f, 0.16f, 0.36f) * MathF.Max(0.25f, 1f - Atmosphere.Night * 0.75f); // Глубокий лазурно-синий подводный туман
+            bool marsh = _world.Dimension == Dimension.Terra && camCell.Y is >= WorldGenerator.SeaLevel - 2 and <= WorldGenerator.SeaLevel &&
+                _world.Generator.GetBiome(camCell.X, camCell.Y, camCell.Z) == BiomeType.Swamp;
+            fogVec = (marsh ? new Vector3(.05f,.19f,.14f) : new Vector3(.04f,.16f,.36f))
+                * MathF.Max(0.25f, 1f - Atmosphere.Night * 0.75f);
             fogStart = 1.0f;
-            fogEnd = (SaveSystem.GraphicsQuality == SaveSystem.GraphicsPreset.Fast) ? 12.0f : 20.0f;
+            fogEnd = marsh ? 10f : SaveSystem.GraphicsQuality == SaveSystem.GraphicsPreset.Fast ? 12f : 20f;
         } else if (isLava) {
             fogVec = new Vector3(0.65f, 0.10f, 0.02f); // Густой раскалённо-красный туман лавы
             fogStart = 0.1f;

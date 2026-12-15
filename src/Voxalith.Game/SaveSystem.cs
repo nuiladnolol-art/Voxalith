@@ -14,7 +14,12 @@ namespace Voxalith.Game;
 /// </summary>
 public static partial class SaveSystem {
     public const uint Magic = 0x56465331;   // "VFS1"
-    public const int Version = 22;   // v22: в сейв пишется измерение Бездны
+    // У v22/v23 одинаковая структура, но разные генераторы нетронутых чанков.
+    // Старый клиент не должен достраивать новый мир по старой схеме.
+    public const int Version = 23;
+    private const int ClassicVersion = 22;
+    private static TerrainRevision TerrainFor(int version) =>
+        version <= ClassicVersion ? TerrainRevision.Classic : TerrainRevision.Wetlands;
 
     public static string CurrentWorldPath = "";
     public static int SelectedWorldSlot = 1;

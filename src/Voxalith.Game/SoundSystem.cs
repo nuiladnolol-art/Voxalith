@@ -15,47 +15,32 @@ public enum SoundCategory {
 }
 
 /// <summary>
-/// Процедурная и файловая звуковая система с поддержкой категорий громкости
+/// Сэмплер полевых записей с поддержкой категорий громкости
 /// и фоновой музыки (Background Music / BGM).
 /// </summary>
 public static class SoundSystem {
     private static bool _audioReady;
 
-    // Шаги по разным поверхностям
-    private static Sound _stepGrass;
-    private static Sound _stepStone;
-    private static Sound _stepWood;
-    private static Sound _stepSand;
-    private static Sound _stepGravel;
-    private static Sound _stepWater;
-
-    // Ломание и установка
-    private static Sound _digGrass;
-    private static Sound _digStone;
-    private static Sound _digWood;
-    private static Sound _digSand;
-    private static Sound _placeSound;
-    private static Sound _breakToolSound;
-
-    // Бой и действия
-    private static Sound _hitSound;
-    private static Sound _critSound;
-    private static Sound _bowShootSound;
-    private static Sound _arrowHitSound;
-    private static Sound _explosionSound;
-    private static Sound _shieldBlockSound;
-    private static Sound _creeperHissSound;
-
-    // Интерактив, визуал и атмосфера
-    private static Sound _eatSound;
-    private static Sound _splashSound;
-    private static Sound _popSound;
-    private static Sound _chestSound;
-    private static Sound _doorOpenSound;
-    private static Sound _doorCloseSound;
-    private static Sound _dupePoliceSound;
-    private static Sound _totemSound;
-    private static Sound _thunderSound;
+    // The WAV names are stable event identifiers, also used in SOURCES.tsv.
+    internal enum Cue {
+        StepGrass, StepStone, StepWood, StepSand, StepGravel, StepWater,
+        DigGrass, DigStone, DigWood, DigSand, Place, BreakTool,
+        Hit, Crit, BowShoot, ArrowHit, Explosion, ShieldBlock,
+        CreeperHiss, Eat, Splash, Pop, Chest, DoorOpen,
+        DoorClose, DupePolice, Totem, Thunder, Fertilize, Strong,
+        Weak, Hurt,
+    }
+    private static readonly Sound[] Bank = new Sound[Enum.GetValues<Cue>().Length];
+    internal static string FileName(Cue cue) {
+        string id = cue.ToString();
+        return char.ToLowerInvariant(id[0]) + id[1..] + ".wav";
+    }
+    internal static readonly string[] Tracks = [
+        "01_lanterns_on_the_lake.ogg", "02_glasshouse.ogg", "03_wind_at_the_trestle.ogg"
+    ];
+    internal const string Record = "disc_solar_arcade.ogg";
+    private static bool _musicPaused;
+    private static bool _discPaused;
 
     // Фоновая музыка (BGM)
     private static readonly List<string> _musicFiles = new();
@@ -78,84 +63,25 @@ public static class SoundSystem {
         try {
             Raylib.InitAudioDevice();
             if (Raylib.IsAudioDeviceReady()) {
-                // Шаги
-                _stepGrass = LoadProceduralSound(CreateNoiseWav(44100 / 14, 0.22f, highPass: true));
-                _stepStone = LoadProceduralSound(CreateToneWav(44100 / 18, 520f, 180f, 0.28f));
-                _stepWood = LoadProceduralSound(CreateToneWav(44100 / 12, 240f, 120f, 0.32f));
-                _stepSand = LoadProceduralSound(CreateNoiseWav(44100 / 10, 0.25f, highPass: false));
-                _stepGravel = LoadProceduralSound(CreateCrunchWav(44100 / 12, 0.35f));
-                _stepWater = LoadProceduralSound(CreateSplashWav(44100 / 10, 0.30f));
-
-                // Ломание
-                _digGrass = LoadProceduralSound(CreateNoiseWav(44100 / 8, 0.45f, highPass: true));
-                _digStone = LoadProceduralSound(CreateToneWav(44100 / 7, 700f, 220f, 0.50f));
-                _digWood = LoadProceduralSound(CreateToneWav(44100 / 8, 320f, 140f, 0.48f));
-                _digSand = LoadProceduralSound(CreateNoiseWav(44100 / 7, 0.42f, highPass: false));
-                _placeSound = LoadProceduralSound(CreateToneWav(44100 / 10, 420f, 260f, 0.35f));
-                _breakToolSound = LoadProceduralSound(CreateCrunchWav(44100 / 4, 0.65f));
-
-                // Боёвка
-                _hitSound = LoadProceduralSound(CreateToneWav(44100 / 6, 140f, 50f, 0.60f));
-                _critSound = LoadProceduralSound(CreateToneWav(44100 / 5, 880f, 440f, 0.55f));
-                _bowShootSound = LoadProceduralSound(CreateToneWav(44100 / 7, 260f, 680f, 0.45f));
-                _arrowHitSound = LoadProceduralSound(CreateToneWav(44100 / 16, 650f, 320f, 0.40f));
-                _explosionSound = LoadProceduralSound(CreateNoiseWav(44100 / 2, 0.85f, highPass: false));
-                _shieldBlockSound = LoadProceduralSound(CreateToneWav(44100 / 10, 850f, 320f, 0.65f));
-                _creeperHissSound = LoadProceduralSound(CreateNoiseWav(44100 * 3 / 2, 0.85f, highPass: true));
-
-                // Интерактив и атмосфера
-                _eatSound = LoadProceduralSound(CreateToneWav(44100 / 8, 280f, 420f, 0.45f));
-                _splashSound = LoadProceduralSound(CreateSplashWav(44100 / 4, 0.50f));
-                _popSound = LoadProceduralSound(CreateToneWav(44100 / 16, 550f, 850f, 0.30f));
-                _chestSound = LoadProceduralSound(CreateToneWav(44100 / 7, 360f, 480f, 0.35f));
-                _doorOpenSound = LoadProceduralSound(CreateToneWav(44100 / 6, 220f, 360f, 0.45f));
-                _doorCloseSound = LoadProceduralSound(CreateToneWav(44100 / 6, 360f, 180f, 0.45f));
-                _dupePoliceSound = LoadProceduralSound(CreateToneWav(44100 / 4, 880f, 220f, 0.65f));
-                _thunderSound = LoadProceduralSound(CreateThunderWav(44100 * 3, 0.95f));
-
-                // Звук тотема (MP3 / WAV файл, обрезанный ровно до 12.0 секунд)
-                string? totemPath = FindSoundFile("totem.mp3") 
-                                 ?? FindSoundFile("alive.mp3") 
-                                 ?? FindSoundFile("totem.wav");
-
-                if (totemPath != null && File.Exists(totemPath)) {
-                    var wave = Raylib.LoadWave(totemPath);
-                    if (wave.SampleCount > 0) {
-                        int maxFrames = (int)(12 * wave.SampleRate);
-                        if (wave.SampleCount > maxFrames) {
-                            Raylib.WaveCrop(ref wave, 0, maxFrames);
-                        }
-                        _totemSound = Raylib.LoadSoundFromWave(wave);
-                        Raylib.UnloadWave(wave);
-                    } else {
-                        _totemSound = Raylib.LoadSound(totemPath);
-                    }
-                } else {
-                    _totemSound = LoadProceduralSound(CreateToneWav(44100 * 2, 580f, 880f, 0.70f));
+                foreach (var cue in Enum.GetValues<Cue>()) {
+                    string filename = FileName(cue);
+                    string? path = AssetLocator.FindAssetFile(Path.Combine("sounds", filename));
+                    if (path != null) Bank[(int)cue] = Raylib.LoadSound(path);
+                    if (!Raylib.IsSoundValid(Bank[(int)cue]))
+                        Console.WriteLine($"[Audio] Missing or invalid recording: {filename}");
                 }
-
-                // Поиск музыкальных файлов
-                DiscoverMusicFiles();
-
+                _musicFiles.Clear();
+                foreach (var title in Tracks) {
+                    string? path = AssetLocator.FindAssetFile(Path.Combine("music", title));
+                    if (path != null) _musicFiles.Add(path);
+                }
                 _audioReady = true;
             }
-        } catch {
+        } catch (Exception e) {
+            Console.WriteLine($"[Audio] {e.Message}");
             UnloadAllResources();
+            if (Raylib.IsAudioDeviceReady()) Raylib.CloseAudioDevice();
             _audioReady = false;
-        }
-    }
-
-    private static void DiscoverMusicFiles() {
-        _musicFiles.Clear();
-        foreach (var musicDir in AssetLocator.EnumerateAssetSubdirs("music")) {
-            foreach (var f in Directory.GetFiles(musicDir)) {
-                string name = Path.GetFileName(f).ToLowerInvariant();
-                if (name.StartsWith("disc_") || name.StartsWith("record_")) continue; // Пластинки исключаем из обычной фоновой музыки
-                string ext = Path.GetExtension(f).ToLowerInvariant();
-                if (ext is ".mp3" or ".ogg" or ".wav" or ".flac") {
-                    if (!_musicFiles.Contains(f)) _musicFiles.Add(f);
-                }
-            }
         }
     }
 
@@ -175,15 +101,12 @@ public static class SoundSystem {
         return Math.Clamp(master * catFactor, 0f, 1f);
     }
 
-    private static string? FindSoundFile(string fileName) =>
-        AssetLocator.FindAssetFile(Path.Combine("sounds", fileName), Path.Combine("music", fileName));
-
     public static System.Numerics.Vector3 ListenerPosition;
     public static System.Numerics.Vector3 ListenerForward = new(0f, 0f, 1f);
     public static System.Numerics.Vector3 ListenerRight = new(1f, 0f, 0f);
 
     private static void Play(Sound s, SoundCategory cat = SoundCategory.Player, float pitch = 1.0f) {
-        if (!_audioReady) return;
+        if (!_audioReady || !Raylib.IsSoundValid(s)) return;
         float vol = GetCategoryVolume(cat);
         if (vol <= 0.001f) return;
 
@@ -198,7 +121,7 @@ public static class SoundSystem {
     /// и направления источника (стерео-панорамирование влево/вправо).
     /// </summary>
     public static void Play3D(Sound s, System.Numerics.Vector3 soundPos, SoundCategory cat = SoundCategory.Player, float pitch = 1.0f, float maxDistance = 24f, float baseVol = 1.0f) {
-        if (!_audioReady) return;
+        if (!_audioReady || !Raylib.IsSoundValid(s)) return;
 
         float dist = System.Numerics.Vector3.Distance(soundPos, ListenerPosition);
         if (dist > maxDistance) return; // Звук за пределами радиуса слышимости — полная тишина
@@ -231,11 +154,11 @@ public static class SoundSystem {
             blockId == GameData.BCoalOre.Id || blockId == GameData.BIronOre.Id || blockId == GameData.BGoldOre.Id ||
             blockId == GameData.BDiamondOre.Id || blockId == GameData.BMossyCobblestone.Id ||
             blockId == GameData.BNetherrack.Id || blockId == GameData.BNetherBrick.Id || blockId == GameData.BNetherQuartzOre.Id ||
-            blockId == GameData.BChiseledSandstone.Id || blockId == GameData.BFurnace.Id) ? _stepStone :
-            (blockId == GameData.BLog.Id || blockId == GameData.BPlanks.Id || blockId == GameData.BWorkbench.Id || blockId == GameData.BChest.Id) ? _stepWood :
-            (blockId == GameData.BGravel.Id) ? _stepGravel :
-            (blockId == GameData.BSand.Id || blockId == GameData.BSoulSand.Id) ? _stepSand :
-            (blockId == GameData.BWater.Id || blockId == GameData.BLava.Id) ? _stepWater : _stepGrass;
+            blockId == GameData.BChiseledSandstone.Id || blockId == GameData.BFurnace.Id) ? Bank[(int)Cue.StepStone] :
+            (blockId == GameData.BLog.Id || blockId == GameData.BPlanks.Id || blockId == GameData.BWorkbench.Id || blockId == GameData.BChest.Id) ? Bank[(int)Cue.StepWood] :
+            (blockId == GameData.BGravel.Id) ? Bank[(int)Cue.StepGravel] :
+            (blockId == GameData.BSand.Id || blockId == GameData.BSoulSand.Id) ? Bank[(int)Cue.StepSand] :
+            (blockId == GameData.BWater.Id || blockId == GameData.BLava.Id) ? Bank[(int)Cue.StepWater] : Bank[(int)Cue.StepGrass];
 
         Play3D(snd, pos, SoundCategory.Blocks, p, maxDistance: 16f, baseVol: 0.85f);
     }
@@ -246,32 +169,32 @@ public static class SoundSystem {
         Sound snd = (blockId == GameData.BStone.Id || blockId == GameData.BCobblestone.Id || blockId == GameData.BObsidian.Id ||
             blockId == GameData.BCoalOre.Id || blockId == GameData.BIronOre.Id || blockId == GameData.BGoldOre.Id ||
             blockId == GameData.BDiamondOre.Id || blockId == GameData.BMossyCobblestone.Id ||
-            blockId == GameData.BNetherrack.Id || blockId == GameData.BNetherBrick.Id || blockId == GameData.BNetherQuartzOre.Id) ? _digStone :
-            (blockId == GameData.BLog.Id || blockId == GameData.BPlanks.Id || blockId == GameData.BWorkbench.Id || blockId == GameData.BChest.Id) ? _digWood :
-            (blockId == GameData.BSand.Id || blockId == GameData.BGravel.Id || blockId == GameData.BSoulSand.Id) ? _digSand : _digGrass;
+            blockId == GameData.BNetherrack.Id || blockId == GameData.BNetherBrick.Id || blockId == GameData.BNetherQuartzOre.Id) ? Bank[(int)Cue.DigStone] :
+            (blockId == GameData.BLog.Id || blockId == GameData.BPlanks.Id || blockId == GameData.BWorkbench.Id || blockId == GameData.BChest.Id) ? Bank[(int)Cue.DigWood] :
+            (blockId == GameData.BSand.Id || blockId == GameData.BGravel.Id || blockId == GameData.BSoulSand.Id) ? Bank[(int)Cue.DigSand] : Bank[(int)Cue.DigGrass];
 
         Play3D(snd, pos, SoundCategory.Blocks, p, maxDistance: 20f, baseVol: 0.9f);
     }
 
     public static void PlayPlace() => PlayPlaceAt(ListenerPosition);
-    public static void PlayPlaceAt(System.Numerics.Vector3 pos) => Play3D(_placeSound, pos, SoundCategory.Blocks, 0.95f + (float)Random.Shared.NextDouble() * 0.1f, maxDistance: 20f);
+    public static void PlayPlaceAt(System.Numerics.Vector3 pos) => Play3D(Bank[(int)Cue.Place], pos, SoundCategory.Blocks, 0.95f + (float)Random.Shared.NextDouble() * 0.1f, maxDistance: 20f);
 
     public static void PlayHit() => PlayHitAt(ListenerPosition);
-    public static void PlayHitAt(System.Numerics.Vector3 pos) => Play3D(_hitSound, pos, SoundCategory.Player, 0.9f + (float)Random.Shared.NextDouble() * 0.2f, maxDistance: 22f);
+    public static void PlayHitAt(System.Numerics.Vector3 pos) => Play3D(Bank[(int)Cue.Hit], pos, SoundCategory.Player, 0.9f + (float)Random.Shared.NextDouble() * 0.2f, maxDistance: 22f);
 
-    public static void PlayPlayerHurt() => Play(_hitSound, SoundCategory.Player, 0.85f);
-    public static void PlayStrongAttack() => Play(_critSound, SoundCategory.Player, 1.15f);
-    public static void PlayWeakAttack() => Play(_hitSound, SoundCategory.Player, 1.30f);
-    public static void PlayCrit() => Play(_critSound, SoundCategory.Player, 1.0f + (float)Random.Shared.NextDouble() * 0.15f);
+    public static void PlayPlayerHurt() => Play(Bank[(int)Cue.Hurt], SoundCategory.Player);
+    public static void PlayStrongAttack() => Play(Bank[(int)Cue.Strong], SoundCategory.Player);
+    public static void PlayWeakAttack() => Play(Bank[(int)Cue.Weak], SoundCategory.Player);
+    public static void PlayCrit() => Play(Bank[(int)Cue.Crit], SoundCategory.Player, 1.0f + (float)Random.Shared.NextDouble() * 0.15f);
 
     public static void PlayBreakTool() => PlayBreakToolAt(ListenerPosition);
-    public static void PlayBreakToolAt(System.Numerics.Vector3 pos) => Play3D(_breakToolSound, pos, SoundCategory.Blocks, 1.0f, maxDistance: 20f);
+    public static void PlayBreakToolAt(System.Numerics.Vector3 pos) => Play3D(Bank[(int)Cue.BreakTool], pos, SoundCategory.Blocks, 1.0f, maxDistance: 20f);
 
     public static void PlayBowShoot() => PlayBowShootAt(ListenerPosition);
-    public static void PlayBowShootAt(System.Numerics.Vector3 pos) => Play3D(_placeSound, pos, SoundCategory.Player, 1.4f, maxDistance: 22f);
+    public static void PlayBowShootAt(System.Numerics.Vector3 pos) => Play3D(Bank[(int)Cue.BowShoot], pos, SoundCategory.Player, 1f, maxDistance: 22f);
 
     public static void PlayArrowHit() => PlayArrowHitAt(ListenerPosition);
-    public static void PlayArrowHitAt(System.Numerics.Vector3 pos) => Play3D(_arrowHitSound, pos, SoundCategory.Player, 1.0f, maxDistance: 24f);
+    public static void PlayArrowHitAt(System.Numerics.Vector3 pos) => Play3D(Bank[(int)Cue.ArrowHit], pos, SoundCategory.Player, 1.0f, maxDistance: 24f);
 
     private static double _lastExplodeTime;
     public static void PlayExplosion() => PlayExplosionAt(ListenerPosition);
@@ -279,46 +202,46 @@ public static class SoundSystem {
         double now = Raylib.GetTime();
         if (now - _lastExplodeTime < 0.1) return;
         _lastExplodeTime = now;
-        Play3D(_explosionSound, pos, SoundCategory.Creatures, 1.0f, maxDistance: 36f, baseVol: 1.2f);
+        Play3D(Bank[(int)Cue.Explosion], pos, SoundCategory.Creatures, 1.0f, maxDistance: 36f, baseVol: 1.2f);
     }
 
-    public static void PlayShieldBlock() => Play(_shieldBlockSound, SoundCategory.Player, 0.95f + (float)Random.Shared.NextDouble() * 0.1f);
+    public static void PlayShieldBlock() => Play(Bank[(int)Cue.ShieldBlock], SoundCategory.Player, 0.95f + (float)Random.Shared.NextDouble() * 0.1f);
     public static void PlayCreeperHiss() => PlayCreeperHissAt(ListenerPosition);
-    public static void PlayCreeperHissAt(System.Numerics.Vector3 pos) => Play3D(_creeperHissSound, pos, SoundCategory.Creatures, 1.0f, maxDistance: 22f);
+    public static void PlayCreeperHissAt(System.Numerics.Vector3 pos) => Play3D(Bank[(int)Cue.CreeperHiss], pos, SoundCategory.Creatures, 1.0f, maxDistance: 22f);
     public static void PlayBabakherHiss() => PlayCreeperHiss();
     public static void PlayBabakherHissAt(System.Numerics.Vector3 pos) => PlayCreeperHissAt(pos);
 
     public static void PlayCaveAmbiance() { /* Заменено фоновой музыкой */ }
-    public static void PlayThunder() => Play(_thunderSound, SoundCategory.Weather, 0.9f + (float)Random.Shared.NextDouble() * 0.2f);
+    public static void PlayThunder() => Play(Bank[(int)Cue.Thunder], SoundCategory.Weather, 0.9f + (float)Random.Shared.NextDouble() * 0.2f);
     public static void PlayEat() => PlayEatAt(ListenerPosition);
-    public static void PlayEatAt(System.Numerics.Vector3 pos) => Play3D(_eatSound, pos, SoundCategory.Player, 0.9f + (float)Random.Shared.NextDouble() * 0.2f, maxDistance: 16f);
+    public static void PlayEatAt(System.Numerics.Vector3 pos) => Play3D(Bank[(int)Cue.Eat], pos, SoundCategory.Player, 0.9f + (float)Random.Shared.NextDouble() * 0.2f, maxDistance: 16f);
 
     public static void PlaySplash() => PlaySplashAt(ListenerPosition);
-    public static void PlaySplashAt(System.Numerics.Vector3 pos) => Play3D(_splashSound, pos, SoundCategory.Weather, 1.0f, maxDistance: 20f);
+    public static void PlaySplashAt(System.Numerics.Vector3 pos) => Play3D(Bank[(int)Cue.Splash], pos, SoundCategory.Weather, 1.0f, maxDistance: 20f);
 
     public static void PlayPop() => PlayPopAt(ListenerPosition);
-    public static void PlayPopAt(System.Numerics.Vector3 pos) => Play3D(_popSound, pos, SoundCategory.Player, 0.95f + (float)Random.Shared.NextDouble() * 0.1f, maxDistance: 18f);
+    public static void PlayPopAt(System.Numerics.Vector3 pos) => Play3D(Bank[(int)Cue.Pop], pos, SoundCategory.Player, 0.95f + (float)Random.Shared.NextDouble() * 0.1f, maxDistance: 18f);
 
     public static void PlayChest() => PlayChestAt(ListenerPosition);
-    public static void PlayChestAt(System.Numerics.Vector3 pos) => Play3D(_chestSound, pos, SoundCategory.Player, 1.0f, maxDistance: 18f);
+    public static void PlayChestAt(System.Numerics.Vector3 pos) => Play3D(Bank[(int)Cue.Chest], pos, SoundCategory.Player, 1.0f, maxDistance: 18f);
 
     public static void PlayDoorOpen() => PlayDoorOpenAt(ListenerPosition);
-    public static void PlayDoorOpenAt(System.Numerics.Vector3 pos) => Play3D(_doorOpenSound, pos, SoundCategory.Blocks, 0.95f + (float)Random.Shared.NextDouble() * 0.1f, maxDistance: 20f);
+    public static void PlayDoorOpenAt(System.Numerics.Vector3 pos) => Play3D(Bank[(int)Cue.DoorOpen], pos, SoundCategory.Blocks, 0.95f + (float)Random.Shared.NextDouble() * 0.1f, maxDistance: 20f);
 
     public static void PlayDoorClose() => PlayDoorCloseAt(ListenerPosition);
-    public static void PlayDoorCloseAt(System.Numerics.Vector3 pos) => Play3D(_doorCloseSound, pos, SoundCategory.Blocks, 0.95f + (float)Random.Shared.NextDouble() * 0.1f, maxDistance: 20f);
+    public static void PlayDoorCloseAt(System.Numerics.Vector3 pos) => Play3D(Bank[(int)Cue.DoorClose], pos, SoundCategory.Blocks, 0.95f + (float)Random.Shared.NextDouble() * 0.1f, maxDistance: 20f);
 
-    public static void PlayDupePolice() => Play(_dupePoliceSound, SoundCategory.Player, 1.0f);
-    public static void PlayTotem() => Play(_totemSound, SoundCategory.Player, 1.0f);
+    public static void PlayDupePolice() => Play(Bank[(int)Cue.DupePolice], SoundCategory.Player, 1.0f);
+    public static void PlayTotem() => Play(Bank[(int)Cue.Totem], SoundCategory.Player, 1.0f);
     public static void StopTotem() {
-        if (_audioReady) Raylib.StopSound(_totemSound);
+        if (_audioReady && Raylib.IsSoundValid(Bank[(int)Cue.Totem])) Raylib.StopSound(Bank[(int)Cue.Totem]);
     }
     public static void PlayFertilize() => PlayFertilizeAt(ListenerPosition);
-    public static void PlayFertilizeAt(System.Numerics.Vector3 pos) => Play3D(_placeSound, pos, SoundCategory.Blocks, 1.2f, maxDistance: 18f);
+    public static void PlayFertilizeAt(System.Numerics.Vector3 pos) => Play3D(Bank[(int)Cue.Fertilize], pos, SoundCategory.Blocks, 1f, maxDistance: 18f);
 
     // ── Музыкальная пластинка (Music Disc) ───────────────────────────────────
 
-    public static bool ToggleDisc(string fileName = "disc_circus.mp3") {
+    public static bool ToggleDisc(string fileName = Record) {
         if (IsDiscPlaying) {
             StopDisc();
             return false;
@@ -327,13 +250,10 @@ public static class SoundSystem {
         }
     }
 
-    public static bool PlayDisc(string fileName = "disc_circus.mp3") {
+    public static bool PlayDisc(string fileName = Record) {
         if (!_audioReady) return false;
         try {
-            string? discPath = FindSoundFile(fileName) 
-                            ?? FindSoundFile("disc_circus.mp3")
-                            ?? FindSoundFile("record_13.mp3");
-
+            string? discPath = AssetLocator.FindAssetFile(Path.Combine("music", fileName));
             if (discPath != null && File.Exists(discPath)) {
                 if (_discLoaded) {
                     Raylib.StopMusicStream(_discMusic);
@@ -343,11 +263,14 @@ public static class SoundSystem {
                 }
                 _discMusic = Raylib.LoadMusicStream(discPath);
                 if (_discMusic.FrameCount > 0) {
+                    _discMusic.Looping = false;
+                    _discPaused = false;
                     _discLoaded = true;
                     _discPlaying = true;
                     // Ставим фоновую музыку на паузу во время пластинки
                     if (_musicLoaded && _musicPlaying) {
                         Raylib.PauseMusicStream(_currentMusic);
+                        _musicPaused = true;
                     }
                     Raylib.SetMusicVolume(_discMusic, GetCategoryVolume(SoundCategory.Music));
                     Raylib.PlayMusicStream(_discMusic);
@@ -384,63 +307,39 @@ public static class SoundSystem {
 
         float musicVol = GetCategoryVolume(SoundCategory.Music);
 
-        // 1. Если играет пластинка — обновляем её и глушим фоновый BGM
+        // A muted stream is not a finished stream. Remember which one to resume.
         if (_discLoaded && _discPlaying) {
-            if (musicVol <= 0.001f) {
-                Raylib.PauseMusicStream(_discMusic);
-            } else {
-                if (!Raylib.IsMusicStreamPlaying(_discMusic)) {
-                    Raylib.ResumeMusicStream(_discMusic);
-                }
-                Raylib.SetMusicVolume(_discMusic, musicVol);
-                Raylib.UpdateMusicStream(_discMusic);
-            }
-
-            if (!Raylib.IsMusicStreamPlaying(_discMusic)) {
-                // Пластинка завершила воспроизведение
-                StopDisc();
-            } else {
-                if (_musicLoaded && _musicPlaying) {
-                    Raylib.PauseMusicStream(_currentMusic);
-                }
+            if (musicVol <= .001f) {
+                if (!_discPaused) Raylib.PauseMusicStream(_discMusic);
+                _discPaused = true;
                 return;
             }
+            if (_discPaused) Raylib.ResumeMusicStream(_discMusic);
+            _discPaused = false;
+            Raylib.SetMusicVolume(_discMusic, musicVol);
+            Raylib.UpdateMusicStream(_discMusic);
+            if (Raylib.IsMusicStreamPlaying(_discMusic)) return;
+            StopDisc();
         }
-
-        // 2. Фоновый стрим BGM
-        if (musicVol <= 0.001f || _musicFiles.Count == 0) {
-            if (_musicPlaying && _musicLoaded) {
+        if (_musicFiles.Count == 0) return;
+        if (musicVol <= .001f) {
+            if (_musicLoaded && _musicPlaying && !_musicPaused) {
                 Raylib.PauseMusicStream(_currentMusic);
-                _musicPlaying = false;
+                _musicPaused = true;
             }
             return;
         }
-
-        if (_musicLoaded) {
+        if (_musicLoaded && _musicPlaying) {
+            if (_musicPaused) Raylib.ResumeMusicStream(_currentMusic);
+            _musicPaused = false;
             Raylib.SetMusicVolume(_currentMusic, musicVol);
             Raylib.UpdateMusicStream(_currentMusic);
-
-            if (!Raylib.IsMusicStreamPlaying(_currentMusic)) {
-                // Трек завершился или был на паузе
-                if (_musicPlaying) {
-                    // Трек только что доиграл до конца
-                    _musicPlaying = false;
-                    _musicPauseTimer = 15f + (float)_musicRng.NextDouble() * 25f; // Пауза 15-40 сек перед следующим треком
-                } else {
-                    _musicPauseTimer -= dt;
-                    if (_musicPauseTimer <= 0f) {
-                        PlayNextTrack();
-                    }
-                }
-            } else {
-                _musicPlaying = true;
-            }
-        } else {
-            _musicPauseTimer -= dt;
-            if (_musicPauseTimer <= 0f) {
-                PlayNextTrack();
-            }
+            if (Raylib.IsMusicStreamPlaying(_currentMusic)) return;
+            _musicPlaying = false;
+            _musicPauseTimer = 15f + (float)_musicRng.NextDouble() * 25f;
         }
+        _musicPauseTimer -= dt;
+        if (_musicPauseTimer <= 0f) PlayNextTrack();
     }
 
     private static void PlayNextTrack() {
@@ -465,6 +364,8 @@ public static class SoundSystem {
             if (File.Exists(trackPath)) {
                 _currentMusic = Raylib.LoadMusicStream(trackPath);
                 if (_currentMusic.FrameCount > 0) {
+                    _currentMusic.Looping = false;
+                    _musicPaused = false;
                     _musicLoaded = true;
                     Raylib.SetMusicVolume(_currentMusic, GetCategoryVolume(SoundCategory.Music));
                     Raylib.PlayMusicStream(_currentMusic);
@@ -488,185 +389,17 @@ public static class SoundSystem {
         }
     }
 
-    private static unsafe Sound LoadProceduralSound(byte[] wavBytes) {
-        fixed (byte* ptr = wavBytes)
-        fixed (byte* ext = ".wav"u8) {
-            Wave wave = Raylib.LoadWaveFromMemory((sbyte*)ext, ptr, wavBytes.Length);
-            Sound sound = Raylib.LoadSoundFromWave(wave);
-            Raylib.UnloadWave(wave);
-            return sound;
-        }
-    }
-
-    private static byte[] CreateNoiseWav(int sampleCount, float volume, bool highPass) {
-        using var ms = new MemoryStream();
-        using var bw = new BinaryWriter(ms);
-        WriteWavHeader(bw, sampleCount);
-
-        var rng = new Random(42);
-        float last = 0f;
-        for (int i = 0; i < sampleCount; i++) {
-            float env = 1.0f - (float)i / sampleCount;
-            float raw = (float)(rng.NextDouble() * 2.0 - 1.0);
-            float noise = highPass ? (raw - last * 0.7f) : (raw * 0.5f + last * 0.5f);
-            last = raw;
-            short sample = (short)(noise * env * 32767f * volume);
-            bw.Write(sample);
-        }
-        return ms.ToArray();
-    }
-
-    private static byte[] CreateToneWav(int sampleCount, float startFreq, float endFreq, float volume) {
-        using var ms = new MemoryStream();
-        using var bw = new BinaryWriter(ms);
-        WriteWavHeader(bw, sampleCount);
-
-        float phase = 0f;
-        int sampleRate = 44100;
-        for (int i = 0; i < sampleCount; i++) {
-            float t = (float)i / sampleCount;
-            float freq = startFreq + (endFreq - startFreq) * t;
-            phase += 2f * MathF.PI * freq / sampleRate;
-            float env = MathF.Sin((1f - t) * MathF.PI * 0.5f);
-            short sample = (short)(MathF.Sin(phase) * env * 32767f * volume);
-            bw.Write(sample);
-        }
-        return ms.ToArray();
-    }
-
-    private static byte[] CreateSplashWav(int sampleCount, float volume) {
-        using var ms = new MemoryStream();
-        using var bw = new BinaryWriter(ms);
-        WriteWavHeader(bw, sampleCount);
-
-        var rng = new Random(1337);
-        float phase = 0f;
-        int sampleRate = 44100;
-        for (int i = 0; i < sampleCount; i++) {
-            float t = (float)i / sampleCount;
-            float env = MathF.Sin(MathF.PI * (1f - t));
-            float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
-            phase += 2f * MathF.PI * (300f - 180f * t) / sampleRate;
-            float wave = (noise * 0.6f + MathF.Sin(phase) * 0.4f) * env;
-            short sample = (short)(wave * 32767f * volume);
-            bw.Write(sample);
-        }
-        return ms.ToArray();
-    }
-
-    private static byte[] CreateThunderWav(int sampleCount, float volume) {
-        using var ms = new MemoryStream();
-        using var bw = new BinaryWriter(ms);
-        WriteWavHeader(bw, sampleCount);
-
-        var rng = new Random(54321);
-        int sampleRate = 44100;
-        float lowFilter = 0f;
-        float lowFilter2 = 0f;
-        for (int i = 0; i < sampleCount; i++) {
-            float t = (float)i / sampleCount;
-            // Удар молнии в начале + мощный раскатистый рокот с реверберацией
-            float strike = MathF.Exp(-t * 18f) * (float)(rng.NextDouble() * 2.0 - 1.0) * 0.8f;
-            float rumbleNoise = (float)(rng.NextDouble() * 2.0 - 1.0);
-            
-            // 2-полюсный НЧ-фильтр для создания глубокого басового рокота 45-80 Гц
-            float freq = 55f + MathF.Sin(t * 12f) * 20f;
-            float rc = 1.0f / (2f * MathF.PI * freq);
-            float dtSample = 1.0f / sampleRate;
-            float alpha = dtSample / (rc + dtSample);
-            lowFilter += alpha * (rumbleNoise - lowFilter);
-            lowFilter2 += alpha * (lowFilter - lowFilter2);
-
-            // Огибающая громкости грома с несколькими эхо-волнами
-            float echoWaves = 1.0f + 0.5f * MathF.Sin(t * 15f) * MathF.Exp(-t * 2.5f);
-            float env = MathF.Pow(1.0f - t, 1.8f) * echoWaves;
-
-            float sampleVal = (strike + lowFilter2 * 3.5f) * env * volume;
-            short sample = (short)Math.Clamp((int)(sampleVal * 32767f), -32768, 32767);
-            bw.Write(sample);
-        }
-        return ms.ToArray();
-    }
-
-    private static byte[] CreateCrunchWav(int sampleCount, float volume) {
-        using var ms = new MemoryStream();
-        using var bw = new BinaryWriter(ms);
-        WriteWavHeader(bw, sampleCount);
-
-        var rng = new Random(777);
-        float phase = 0f;
-        int sampleRate = 44100;
-        for (int i = 0; i < sampleCount; i++) {
-            float t = (float)i / sampleCount;
-            float env = (1f - t) * (1f - t);
-            float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
-            phase += 2f * MathF.PI * (800f - 600f * t) / sampleRate;
-            float wave = (noise * 0.7f + MathF.Sin(phase) * 0.3f) * env;
-            short sample = (short)(wave * 32767f * volume);
-            bw.Write(sample);
-        }
-        return ms.ToArray();
-    }
-
-    private static void WriteWavHeader(BinaryWriter bw, int sampleCount) {
-        int sampleRate = 44100;
-        short bitsPerSample = 16;
-        short channels = 1;
-        int subchunk2Size = sampleCount * channels * (bitsPerSample / 8);
-
-        bw.Write("RIFF"u8);
-        bw.Write(36 + subchunk2Size);
-        bw.Write("WAVE"u8);
-        bw.Write("fmt "u8);
-        bw.Write(16); // Subchunk1Size
-        bw.Write((short)1); // PCM
-        bw.Write(channels);
-        bw.Write(sampleRate);
-        bw.Write(sampleRate * channels * (bitsPerSample / 8));
-        bw.Write((short)(channels * (bitsPerSample / 8)));
-        bw.Write(bitsPerSample);
-        bw.Write("data"u8);
-        bw.Write(subchunk2Size);
-    }
-
     private static void UnloadIfValid(ref Sound snd) {
         if (Raylib.IsSoundValid(snd)) Raylib.UnloadSound(snd);
         snd = default;
     }
 
     private static void UnloadAllResources() {
-        UnloadIfValid(ref _stepGrass);
-        UnloadIfValid(ref _stepStone);
-        UnloadIfValid(ref _stepWood);
-        UnloadIfValid(ref _stepSand);
-        UnloadIfValid(ref _stepGravel);
-        UnloadIfValid(ref _stepWater);
-
-        UnloadIfValid(ref _digGrass);
-        UnloadIfValid(ref _digStone);
-        UnloadIfValid(ref _digWood);
-        UnloadIfValid(ref _digSand);
-        UnloadIfValid(ref _placeSound);
-        UnloadIfValid(ref _breakToolSound);
-
-        UnloadIfValid(ref _hitSound);
-        UnloadIfValid(ref _critSound);
-        UnloadIfValid(ref _bowShootSound);
-        UnloadIfValid(ref _arrowHitSound);
-        UnloadIfValid(ref _explosionSound);
-        UnloadIfValid(ref _shieldBlockSound);
-        UnloadIfValid(ref _creeperHissSound);
-
-        UnloadIfValid(ref _eatSound);
-        UnloadIfValid(ref _splashSound);
-        UnloadIfValid(ref _popSound);
-        UnloadIfValid(ref _chestSound);
-        UnloadIfValid(ref _doorOpenSound);
-        UnloadIfValid(ref _doorCloseSound);
-        UnloadIfValid(ref _dupePoliceSound);
-        UnloadIfValid(ref _totemSound);
-        UnloadIfValid(ref _thunderSound);
-
+        foreach (ref var sound in Bank.AsSpan()) UnloadIfValid(ref sound);
+        _musicPaused = false;
+        _discPaused = false;
+        _currentMusicIndex = -1;
+        _musicPauseTimer = 1;
         if (_musicLoaded) {
             Raylib.StopMusicStream(_currentMusic);
             if (Raylib.IsMusicValid(_currentMusic)) Raylib.UnloadMusicStream(_currentMusic);

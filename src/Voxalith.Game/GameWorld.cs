@@ -56,9 +56,11 @@ public sealed partial class GameWorld : IDisposable {
     private readonly List<GameChunk> _tempChunkList = new();
     private readonly List<Vec3i> _tempDecorList = new();
 
-    public GameWorld(int seed) {
+    public GameWorld(int seed) : this(seed, TerrainRevision.Wetlands) { }
+
+    public GameWorld(int seed, TerrainRevision revision) {
         Seed = seed;
-        Generator = new WorldGenerator(seed);
+        Generator = new WorldGenerator(seed, revision);
         _random = new Random(seed ^ 0x5F3759DF);
         Fire = new FireSystem(this);
         Fluids = new FluidEngine(this);
@@ -1448,19 +1450,7 @@ public sealed partial class GameWorld : IDisposable {
         var pPos = player.Position;
         float skyFactor = session.DayNight.SkyFactor;
 
-        // Болотный страж просыпается ночью, когда игрок заходит глубоко в болото и уже экипирован/исследует
-        if (!SwampBossSpawned && Dimension == Dimension.Overworld && skyFactor < 0.25f &&
-            Generator.GetBiome((int)MathF.Floor(pPos.X), 50, (int)MathF.Floor(pPos.Z)) == BiomeType.Swamp) {
-            float distFromSpawn = Vector2.Distance(new Vector2(pPos.X, pPos.Z), Vector2.Zero);
-            if (distFromSpawn > 120f) {
-                var gPos = new Vector3(pPos.X + 16f, pPos.Y, pPos.Z + 16f);
-                var foot = new Vec3i((int)MathF.Floor(gPos.X), (int)MathF.Floor(gPos.Y), (int)MathF.Floor(gPos.Z));
-                if (!IsSolidAt(foot)) {
-                    SpawnMiniBoss(HostileType.SwampGuardian, gPos);
-                    session.AddMessage("Из тёмной воды поднимается Болотный страж!");
-                }
-            }
-        }
+        TryAwakenSwampGuardian(player, skyFactor, session);
 
         for (int attempt = 0; attempt < 8; attempt++) {
             float angle = (float)_random.NextDouble() * MathF.Tau;

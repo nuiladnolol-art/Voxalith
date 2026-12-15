@@ -11,6 +11,7 @@ public static class KeyBinds {
     public static KeyboardKey Crouch = KeyboardKey.LeftShift;
     public static KeyboardKey Sprint = KeyboardKey.LeftControl;
     public static KeyboardKey Drop = KeyboardKey.Q;
+    public static KeyboardKey Atlas = KeyboardKey.M;
     public static KeyboardKey Inventory = KeyboardKey.E;
     public static KeyboardKey Pause = KeyboardKey.Escape;
     public static KeyboardKey ToggleDebug = KeyboardKey.F3;
@@ -40,6 +41,7 @@ public static class KeyBinds {
         Crouch = KeyboardKey.LeftShift;
         Sprint = KeyboardKey.LeftControl;
         Drop = KeyboardKey.Q;
+        Atlas = KeyboardKey.M;
         Inventory = KeyboardKey.E;
         Pause = KeyboardKey.Escape;
         ToggleDebug = KeyboardKey.F3;

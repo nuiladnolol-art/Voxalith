@@ -1,4 +1,4 @@
-# Local-only recordings; see assets/THIRD_PARTY_NOTICES.md.
+# Do not re-export legacy local copies; see assets/THIRD_PARTY_NOTICES.md.
 assets/music/bgm1.mp3 export-ignore
 assets/music/bgm2.mp3 export-ignore
 assets/music/bgm3.mp3 export-ignore

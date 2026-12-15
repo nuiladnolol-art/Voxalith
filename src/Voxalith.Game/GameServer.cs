@@ -133,7 +133,7 @@ public sealed class GameServer : IDisposable {
     private float _timeSyncTimer = 0f;
     private float _entitySyncTimer = 0f;
 
-    public int Port { get; }
+    public int Port { get; private set; }
     public bool IsRunning => _listener != null;
     public int ClientCount => _clients.Count;
     public IReadOnlyCollection<ConnectedClient> Clients => _clients.Values.ToArray();
@@ -286,8 +286,10 @@ public sealed class GameServer : IDisposable {
 
     private void StartListening() {
         try {
-            _listener = new TcpListener(IPAddress.Any, Port);
+            // Tests use an OS-selected loopback port; normal LAN hosting is unchanged.
+            _listener = new TcpListener(Port == 0 ? IPAddress.Loopback : IPAddress.Any, Port);
             _listener.Start();
+            Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
         } catch (Exception ex) {
             _listener = null;
             _session.AddChatMessage($"Ошибка запуска сервера: {ex.Message}", Raylib_cs.Color.Red);
@@ -407,15 +409,17 @@ public sealed class GameServer : IDisposable {
         NetworkStream stream = socket.GetStream();
         bool handshaked = false;
 
-        try {
-            // Welcome handshake
+        // Клиент создаёт Терру локально. Не даём ему начать с несовместимым
+        // генератором либо с производным сидом текущего измерения хоста.
+        void SendWelcome() {
             var welcome = NetworkProtocol.WriteWelcome(
                 clientId,
-                _session.World.Generator.Seed,
+                _session.MasterSeed,
                 _session.DayNight.TimeOfDay,
                 _session.CheatsEnabled,
                 (int)_session.GameMode,
-                _session.KeepInventory
+                _session.KeepInventory,
+                _session.World.Generator.Revision
             );
             client.Send(welcome);
 
@@ -438,18 +442,17 @@ public sealed class GameServer : IDisposable {
                     client.Send(otherJoin);
                 }
             }
+        }
 
+        try {
             while (!token.IsCancellationRequested && socket.Connected) {
                 var frameNullable = NetworkProtocol.ReadPacketFrame(stream, allowLargeWorldSync: false);
                 if (!frameNullable.HasValue) break;
 
                 using var frame = frameNullable.Value;
-                if (!handshaked) {
-                    if (frame.Type != PacketType.Handshake) {
-                        Console.WriteLine($"[GameServer Client {clientId}] Неавторизованный пакет до Handshake: {frame.Type}");
-                        break;
-                    }
-                    handshaked = true;
+                if (!handshaked && frame.Type != PacketType.Handshake) {
+                    Console.WriteLine($"[GameServer Client {clientId}] Неавторизованный пакет до Handshake: {frame.Type}");
+                    break;
                 }
 
                 using var pMs = new MemoryStream(frame.Buffer, 1, frame.Length - 1, writable: false);
@@ -463,7 +466,14 @@ public sealed class GameServer : IDisposable {
                         string rawName = reader.ReadString();
                         string ver = reader.ReadString();
                         string rawSkin = "cyan";
-                        try { rawSkin = reader.ReadString(); } catch { }
+                        if (pMs.Position < pMs.Length) rawSkin = reader.ReadString();
+                        if (handshaked) return;
+                        if (NetworkProtocol.ReadTerrainRevision(reader) < _session.World.Generator.Revision) {
+                            Console.WriteLine("[GameServer] Для этого мира клиенту требуется новый генератор.");
+                            return;
+                        }
+                        handshaked = true;
+                        SendWelcome();
 
                         string name = NetworkProtocol.SanitizePlayerName(rawName, "Player", 20);
                         string skin = NetworkProtocol.SanitizePlayerName(rawSkin, "cyan", 24);
@@ -1209,6 +1219,19 @@ public sealed class GameServer : IDisposable {
                                     Broadcast(hitPacket, exceptClientId: clientId);
                                 }
                             }
+                        });
+                        break;
+                    }
+                    case PacketType.SwampTotem: {
+                        byte slot = reader.ReadByte();
+                        EnqueueMainThreadAction(() => {
+                            if (slot >= 9 || client.Dimension != Dimension.Terra || client.Health <= 0) return;
+                            var world = _session.GetWorld(Dimension.Terra);
+                            // The guest specifies a hotbar slot, not coordinates or items.
+                            var notice = world.UseSwampTotem(_session, client.PlayerData, client.Position, slot);
+                            if (notice == null) return;
+                            client.Send(NetworkProtocol.WritePlayerInventoryUpdate(client.PlayerData, (byte)client.Dimension));
+                            client.Send(NetworkProtocol.WriteChatMessage("Топи", notice));
                         });
                         break;
                     }

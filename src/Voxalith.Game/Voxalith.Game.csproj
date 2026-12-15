@@ -20,11 +20,12 @@
     <EmbeddedResource Include="..\..\assets\models\*.rig">
       <LogicalName>Voxalith.Models.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="..\..\assets\models\items.vxm" LogicalName="Voxalith.Models.items.vxm" />
     <Content Include="..\..\assets\**\*">
       <Link>assets\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <!-- Local-only recordings: preserve development copies, omit from dotnet publish. -->
+    <!-- Guard against legacy MP3s in old working trees. -->
     <Content Update="..\..\assets\music\bgm1.mp3;
                      ..\..\assets\music\bgm2.mp3;
                      ..\..\assets\music\bgm3.mp3;

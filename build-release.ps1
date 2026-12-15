@@ -30,9 +30,19 @@ Write-Host "3. Проверка комплекта..." -ForegroundColor Yellow
 # Ассеты уже отобраны MSBuild. Повторный Copy-Item из исходников вернул бы
 # в архив исключённые записи. Здесь только проверка результата публикации.
 foreach ($name in @("Voxalith.exe", "Voxalith.Launcher.exe", "raylib.dll", "LICENSE",
-                    "assets/THIRD_PARTY_NOTICES.md", "assets/fonts/main.ttf", "assets/fonts/OFL-Monocraft.txt")) {
+                    "assets/THIRD_PARTY_NOTICES.md", "assets/fonts/main.ttf", "assets/fonts/OFL-Monocraft.txt",
+                    "assets/sounds/SOURCES.tsv", "assets/models/items.vxm", "assets/music/01_lanterns_on_the_lake.ogg",
+                    "assets/music/02_glasshouse.ogg", "assets/music/03_wind_at_the_trestle.ogg", "assets/music/disc_solar_arcade.ogg")) {
     if (-not (Test-Path -LiteralPath (Join-Path $buildDir $name) -PathType Leaf)) {
         throw "Не найден обязательный файл: $name"
+    }
+}
+$sounds = Import-Csv -LiteralPath (Join-Path $buildDir "assets/sounds/SOURCES.tsv") -Delimiter "`t" -Encoding UTF8
+if ($sounds.Count -ne 32) { throw "Неполный реестр звуков: $($sounds.Count)" }
+foreach ($cue in $sounds) {
+    if ($cue.eventFile -notmatch '^[a-zA-Z]+\.wav$' -or
+        -not (Test-Path -LiteralPath (Join-Path $buildDir "assets/sounds/$($cue.eventFile)") -PathType Leaf)) {
+        throw "Не найден файл звука: $($cue.eventFile)"
     }
 }
 foreach ($name in @("music/bgm1.mp3", "music/bgm2.mp3", "music/bgm3.mp3", "music/disc_circus.mp3", "sounds/totem.mp3")) {
