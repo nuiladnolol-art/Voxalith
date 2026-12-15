@@ -123,6 +123,8 @@ public sealed partial class WorldRenderer {
     /// </summary>
     public void DrawSky() {
         int w = Raylib.GetScreenWidth(), h = Raylib.GetScreenHeight();
+        // Offscreen renders do not have a desktop window.
+        if (w <= 0 || h <= 0) { w = Rlgl.GetFramebufferWidth(); h = Rlgl.GetFramebufferHeight(); }
         if (!_skyShaderReady) {
             var hz = Atmosphere.Horizon; var zn = Atmosphere.Zenith;
             Raylib.DrawRectangleGradientV(0, 0, w, h,

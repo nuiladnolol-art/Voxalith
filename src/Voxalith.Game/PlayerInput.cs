@@ -14,12 +14,14 @@ public struct PlayerInput {
     public bool UseHeld;         // ПКМ зажата (непрерывное действие/установка)
     public float MouseDX, MouseDY;
     public int Scroll;
+    public bool OpenAtlas;       // M
     public bool OpenInventory;   // E
     public bool Pause;           // ESC
     public int HotbarSlot;       // клавиши 1-9: выбор слота хотбара; -1 = нет
 
     public bool Crouch;
     public bool Sprint;
+    public bool SwapHands;      // F: swap the hotbar item and off-hand
     public bool Drop;
     public bool PickBlock;       // СКМ: выбор блока в прицеле (Pick Block)
 

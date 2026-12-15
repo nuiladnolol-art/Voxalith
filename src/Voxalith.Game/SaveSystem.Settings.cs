@@ -65,6 +65,7 @@ public static partial class SaveSystem {
                 ["Sprint"] = (int)KeyBinds.Sprint,
                 ["Drop"] = (int)KeyBinds.Drop,
                 ["Inventory"] = (int)KeyBinds.Inventory,
+                ["Atlas"] = (int)KeyBinds.Atlas,
                 ["Pause"] = (int)KeyBinds.Pause,
                 ["ToggleDebug"] = (int)KeyBinds.ToggleDebug,
                 ["SwapHands"] = (int)KeyBinds.SwapHands,
@@ -136,6 +137,7 @@ public static partial class SaveSystem {
             R("Sprint", v => KeyBinds.Sprint = (Raylib_cs.KeyboardKey)v);
             R("Drop", v => KeyBinds.Drop = (Raylib_cs.KeyboardKey)v);
             R("Inventory", v => KeyBinds.Inventory = (Raylib_cs.KeyboardKey)v);
+            R("Atlas", v => KeyBinds.Atlas = (Raylib_cs.KeyboardKey)v);
             R("Pause", v => KeyBinds.Pause = (Raylib_cs.KeyboardKey)v);
             R("ToggleDebug", v => KeyBinds.ToggleDebug = (Raylib_cs.KeyboardKey)v);
             R("SwapHands", v => KeyBinds.SwapHands = (Raylib_cs.KeyboardKey)v);

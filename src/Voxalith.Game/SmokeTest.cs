@@ -21,6 +21,9 @@ internal static partial class SmokeTest {
         Program.RegisterTiles();
         var swAll = System.Diagnostics.Stopwatch.StartNew();
         try {
+            Timed("wetlands", TestWetlands);
+            Timed("materials", TestMaterialDawn);
+            Timed("trailhead", TestTrailhead);
             Timed("fieldcraft", TestFieldcraft);
             var shared = NewSession(12345);
             Timed("gen", () => TestWorldGen(shared));
@@ -1153,8 +1156,15 @@ internal static partial class SmokeTest {
             Check(client.HasReceivedWelcome, "клиент получил Welcome пакет");
             Check(client.ReceivedSeed == serverSession.World.Generator.Seed, "сид мира синхронизирован");
 
-            var clientSession = NewSession(client.ReceivedSeed);
+            Check(client.ReceivedTerrain == TerrainRevision.Wetlands, "LAN: хост передал версию рельефа вместе с сидом");
+            var clientSession = GameSession.NewGame(client.ReceivedSeed, headless: true, client.ReceivedTerrain);
             client.BindSession(clientSession);
+            var oldTime = serverSession.DayNight.TimeOfDay;
+            serverSession.Ui = UiState.Atlas;
+            serverSession.Tick(Dt, PlayerInput.Idle);
+            serverSession.Ui = UiState.Playing;
+            Check(serverSession.DayNight.TimeOfDay != oldTime && clientSession.Transient && !serverSession.Transient,
+                  "в сети атлас хоста не ставит мир на паузу, только хост может сохранять мир");
 
             // Устанавливаем позицию игрока рядом с целевым блоком (дистанция < 7.5 блоков)
             var playerPos = new Vector3(5f, 60f, 4f);

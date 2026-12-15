@@ -83,6 +83,8 @@ public sealed class GameClient : IDisposable {
     public string PlayerName { get; }
 
     public int ReceivedSeed { get; private set; } = 1337;
+    private bool _hasTerrainProtocol;
+    public TerrainRevision ReceivedTerrain { get; private set; }
     public float ReceivedTimeOfDay { get; private set; } = 0.25f;
     public bool ReceivedCheats { get; private set; } = false;
     public int ReceivedGamemode { get; private set; } = 0;
@@ -132,6 +134,11 @@ public sealed class GameClient : IDisposable {
 
     private sealed class ClientWorldNetworkSink(GameClient client) : IWorldNetworkSink {
         public bool IsRemoteClient => true;
+        public bool RequestSwampTotem(byte slot) {
+            if (!client._hasTerrainProtocol) return false;
+            client.SendPacket(NetworkProtocol.WriteSwampTotem(slot));
+            return true;
+        }
         public void RequestHarvest(Vec3i pos, Dimension dimension) =>
             client.SendPacket(NetworkProtocol.WriteHarvestCrop(pos, dimension));
         public void OnBlockChanged(Vec3i pos, ushort typeId, byte mask, bool isBreak, Dimension dimension) =>
@@ -248,6 +255,10 @@ public sealed class GameClient : IDisposable {
                         ReceivedGamemode = reader.ReadInt32();
                         bool keepInv = reader.ReadBoolean();
                         ReceivedKeepInventory = keepInv;
+                        _hasTerrainProtocol = pMs.Position < pMs.Length;
+                        ReceivedTerrain = NetworkProtocol.ReadTerrainRevision(reader);
+                        if (ReceivedTerrain > TerrainRevision.Wetlands)
+                            throw new InvalidDataException("Обновите игру: неизвестная версия генератора мира");
                         EnqueueMainThreadAction(() => {
                             if (_session != null) {
                                 _session.KeepInventory = keepInv;
@@ -1036,6 +1047,9 @@ public sealed class GameClient : IDisposable {
                     }
                 }
             }
+        } catch (Exception ex) when ((_intentionalDisconnect || token.IsCancellationRequested) &&
+                                     ex is IOException or ObjectDisposedException or SocketException) {
+            // Closing a blocking socket while leaving a local session is expected.
         } catch (Exception ex) {
             Console.WriteLine($"[GameClient] Ошибка в цикле сокета: {ex.Message}");
         } finally {

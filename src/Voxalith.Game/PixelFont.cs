@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+﻿﻿using System.Numerics;
 using Raylib_cs;
 
 namespace Voxalith.Game;
@@ -11,14 +11,24 @@ public static class PixelFont {
     private static Texture2D _atlas;
     private static bool _loaded;
     private const int CharW = 8, CharH = 8;
-    private const int Cols = 16, ROWS = 10; // 160 слотов (16×10)
-    private const int AtlasW = Cols * CharW, AtlasH = ROWS * CharH;
+    private const int Cols = 16;
+    // 95 ASCII + 64 basic Cyrillic + Ё/ё use 161 cells, not 160.
+    private const int Rows = (95 + 64 + 2 + Cols - 1) / Cols;
+    private const int AtlasW = Cols * CharW, AtlasH = Rows * CharH;
 
-    // Маппинг символ → индекс в атласе (0-159)
+    // Маппинг символ → индекс в атласе
     private static readonly Dictionary<int, int> _charMap = new();
 
     public static void Load() {
         if (_loaded) return;
+        var image = CreateAtlasImage();
+        _atlas = Raylib.LoadTextureFromImage(image);
+        Raylib.SetTextureFilter(_atlas, TextureFilter.Point);
+        Raylib.UnloadImage(image);
+        _loaded = true;
+    }
+
+    internal static Image CreateAtlasImage() {
         BuildCharMap();
         var image = Raylib.GenImageColor(AtlasW, AtlasH, new Color(0, 0, 0, 0));
         foreach (var (ch, idx) in _charMap) {
@@ -34,10 +44,7 @@ public static class PixelFont {
                 }
             }
         }
-        _atlas = Raylib.LoadTextureFromImage(image);
-        Raylib.SetTextureFilter(_atlas, TextureFilter.Point);
-        Raylib.UnloadImage(image);
-        _loaded = true;
+        return image;
     }
 
     public static void Unload() {
@@ -223,8 +230,8 @@ public static class PixelFont {
             0x44E => new byte[] { 0,0,0x63,0x77,0x7F,0x6B,0x63,0 }, // ю
             0x44F => new byte[] { 0,0,0x66,0x76,0x7E,0x6E,0x66,0 }, // я
             // Ё/ё
-            0x401 => new byte[] { 0x7E,0x60,0x60,0x7C,0x60,0x60,0x7E,0 }, // Ё
-            0x451 => new byte[] { 0,0,0x3C,0x66,0x7C,0x60,0x3C,0 }, // ё
+            0x401 => new byte[] { 0x24,0,0x7E,0x60,0x7C,0x60,0x60,0x7E }, // Ё
+            0x451 => new byte[] { 0x24,0,0x3C,0x66,0x7C,0x60,0x3C,0 }, // ё
             // × (умножить)
             0xD7 => new byte[] { 0,0,0x66,0x3C,0x18,0x3C,0x66,0 }, // ×
             _ => null,

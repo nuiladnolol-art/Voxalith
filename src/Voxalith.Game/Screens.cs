@@ -72,7 +72,8 @@ public static partial class Screens {
         "Вид камеры",
         "Инфо F3",
         "Чат",
-        "Список игроков"
+        "Список игроков",
+        "Атлас"
     };
 
     private static KeyboardKey GetBindKey(int idx) => idx switch {
@@ -91,6 +92,7 @@ public static partial class Screens {
         12 => KeyBinds.ToggleDebug,
         13 => KeyBinds.Chat,
         14 => KeyBinds.PlayerList,
+        15 => KeyBinds.Atlas,
         _ => KeyboardKey.Null
     };
 
@@ -111,6 +113,7 @@ public static partial class Screens {
             case 12: KeyBinds.ToggleDebug = key; break;
             case 13: KeyBinds.Chat = key; break;
             case 14: KeyBinds.PlayerList = key; break;
+            case 15: KeyBinds.Atlas = key; break;
         }
     }
 
@@ -469,7 +472,8 @@ public static partial class Screens {
         Fonts.DrawTitle3D("ВЫ ПОГИБЛИ!", w / 2f, h * 0.18f, 56f);
 
         Fonts.DrawCenteredShadowed($"Причина: {session.LastDeathCause}", w / 2f, h * 0.32f, 22f, new Color(255, 215, 90, 255));
-        Fonts.DrawCenteredShadowed($"Место гибели: X: {(int)session.LastDeathPos.X}, Y: {(int)session.LastDeathPos.Y}, Z: {(int)session.LastDeathPos.Z}", w / 2f, h * 0.37f, 18f, new Color(150, 225, 255, 230));
+        var death = TrailAtlas.BlockAt(session.LastDeathPos);
+        Fonts.DrawCenteredShadowed($"Место гибели: X: {death.X}, Y: {death.Y}, Z: {death.Z}", w / 2f, h * 0.37f, 18f, new Color(150, 225, 255, 230));
 
         int totalSec = (int)session.TotalPlaySeconds;
         int mins = totalSec / 60;

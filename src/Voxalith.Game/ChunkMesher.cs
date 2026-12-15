@@ -17,6 +17,7 @@ namespace Voxalith.Game;
 
     /// <summary>Коды материалов в альфа-канале цвета вершины (читает шейдер мира).</summary>
     public static class Mat {
+        public const byte FixedDecor = 245;
         public const byte Crop = 246;
         public const byte Solid = 255;
         public const byte Leaves = 254;
@@ -49,11 +50,6 @@ namespace Voxalith.Game;
         new[] { (0, 0, 1, 0f, 1f), (1, 0, 1, 1f, 1f), (1, 1, 1, 1f, 0f), (0, 1, 1, 0f, 0f) },
         // -Z
         new[] { (0, 0, 0, 0f, 1f), (0, 1, 0, 0f, 0f), (1, 1, 0, 1f, 0f), (1, 0, 0, 1f, 1f) },
-    };
-
-    private static readonly (float X0, float Z0, float X1, float Z1)[] CrossPlanes = {
-        (0.12f, 0.12f, 0.88f, 0.88f),
-        (0.12f, 0.88f, 0.88f, 0.12f)
     };
 
     [ThreadStatic] private static List<float>? _tVerts;
@@ -132,12 +128,20 @@ namespace Voxalith.Game;
                     bool isFluid = v.TypeId == GameData.BWater.Id || v.TypeId == GameData.BLava.Id;
                     bool isWater = v.TypeId == GameData.BWater.Id;
                     var crop = Crops.KindOf(v.TypeId);
-                    if (crop != CropKind.None && SaveSystem.FancyGraphics) {
+                    var decor = CropModels.Decoration(v.TypeId, v.TypeId == GameData.BTallGrass.Id
+                        ? GetFoliageBiomeTile(BiomeAt(lx, lz)) : (byte)0);
+                    if (crop != CropKind.None || decor != CropModels.Decor.None) {
                         if (pass == 1) continue;
                         int wx = gc.Coord.X * Chunk.SizeX + lx, wz = gc.Coord.Z * Chunk.SizeZ + lz;
                         var origin = new Vector3(wx, gc.Coord.Y * Chunk.SizeY + ly, wz);
                         var (sun, blockL) = GetFaceLight(neighbors, gc, lx, ly, lz, 0, 0, 0);
-                        var faces = CropModels.Get(crop, v.SubGridLayerMask, wx, wz);
+                        var faces = crop != CropKind.None ? CropModels.Get(crop, v.SubGridLayerMask, wx, wz)
+                            : CropModels.Get(decor, wx, wz, !SaveSystem.FancyGraphics);
+                        byte material = decor switch {
+                            CropModels.Decor.Flame => Mat.Fire,
+                            CropModels.Decor.Rail or CropModels.Decor.Plate or CropModels.Decor.Web => Mat.FixedDecor,
+                            _ => Mat.Crop
+                        };
                         if (verts.Count / 3 + faces.Length * 4 > MaxVertices) Flush();
                         foreach (ref readonly var face in faces.AsSpan()) {
                             int start = verts.Count / 3;
@@ -152,98 +156,14 @@ namespace Voxalith.Game;
                             norms.Add(face.Normal.X); norms.Add(face.Normal.Y); norms.Add(face.Normal.Z);
                             uvs.Add(face.Uv.X); uvs.Add(face.Uv.Y);
                             cols.Add((byte)(255 * sun)); cols.Add((byte)(255 * blockL));
-                            cols.Add((byte)(185 + 70 * Math.Clamp(local.Y * 2, 0, 1))); cols.Add(Mat.Crop);
+                            cols.Add((byte)(185 + 70 * Math.Clamp(local.Y * 2, 0, 1))); cols.Add(material);
                         }
                         continue;
                     }
-                    bool isFoliage = v.TypeId == GameData.BTallGrass.Id || v.TypeId == GameData.BWheatCrop.Id ||
-                                     v.TypeId == GameData.BSapling.Id || v.TypeId == GameData.BRedFlower.Id ||
-                                     v.TypeId == GameData.BYellowFlower.Id || v.TypeId == GameData.BCarrotCrop.Id ||
-                                     v.TypeId == GameData.BPotatoCrop.Id || v.TypeId == GameData.BFire.Id;
-                    bool isTranslucent = (isFluid && isWater) || isFoliage || v.TypeId == GameData.BGlass.Id
+                    bool isTranslucent = (isFluid && isWater) || v.TypeId == GameData.BGlass.Id
                         || v.TypeId == GameData.BNetherPortal.Id || v.TypeId == GameData.BEndPortal.Id;
                     if (pass == 0 && isTranslucent) continue;
                     if (pass == 1 && !isTranslucent) continue;
-
-                    if (isFoliage) {
-                        byte foliageTile;
-                        if (v.TypeId == GameData.BTallGrass.Id) {
-                            foliageTile = GetFoliageBiomeTile(BiomeAt(lx, lz));
-                        } else if (v.TypeId == GameData.BFire.Id) {
-                            foliageTile = (byte)TextureAtlas.TFire;
-                        } else if (v.TypeId == GameData.BSapling.Id) {
-                            foliageTile = (byte)TextureAtlas.TSapling;
-                        } else if (v.TypeId == GameData.BRedFlower.Id) {
-                            foliageTile = (byte)TextureAtlas.TRedFlower;
-                        } else if (v.TypeId == GameData.BYellowFlower.Id) {
-                            foliageTile = (byte)TextureAtlas.TYellowFlower;
-                        } else if (v.TypeId == GameData.BCarrotCrop.Id) {
-                            foliageTile = (byte)(TextureAtlas.TCarrotCrop0 + Math.Clamp((int)v.SubGridLayerMask, 0, 3));
-                        } else if (v.TypeId == GameData.BPotatoCrop.Id) {
-                            foliageTile = (byte)(TextureAtlas.TPotatoCrop0 + Math.Clamp((int)v.SubGridLayerMask, 0, 3));
-                        } else {
-                            foliageTile = (byte)(TextureAtlas.TWheatCrop0 + Math.Clamp((int)v.SubGridLayerMask, 0, 3));
-                        }
-                        
-                        var (u0, v0, u1, v1) = TileUv(foliageTile);
-                        byte plantMat = v.TypeId == GameData.BFire.Id ? Mat.Fire : Mat.Plant;
-                        var (sun, blockL) = GetFaceLight(neighbors, gc, lx, ly, lz, 0, 0, 0);
-                        byte shadeSun = (byte)(255f * MathF.Max(sun, 0.4f));
-                        byte shadeBlock = (byte)(255f * blockL);
-                        float worldOffsetX = gc.Coord.X * Chunk.SizeX;
-                        float worldOffsetY = gc.Coord.Y * Chunk.SizeY;
-                        float worldOffsetZ = gc.Coord.Z * Chunk.SizeZ;
-
-                        foreach (var plane in CrossPlanes) {
-                            if (verts.Count / 3 + 8 > MaxVertices) Flush();
-                            int bv = verts.Count / 3;
-
-                            float x0 = worldOffsetX + lx + plane.X0;
-                            float z0 = worldOffsetZ + lz + plane.Z0;
-                            float x1 = worldOffsetX + lx + plane.X1;
-                            float z1 = worldOffsetZ + lz + plane.Z1;
-                            float y0 = worldOffsetY + ly;
-                            float y1 = worldOffsetY + ly + 0.95f;
-
-                            // 4 вершины плоскости
-                            verts.Add(x0); verts.Add(y0); verts.Add(z0);
-                            norms.Add(0); norms.Add(1); norms.Add(0);
-                            uvs.Add(u0); uvs.Add(v1);
-                            cols.Add(shadeSun); cols.Add(shadeBlock); cols.Add(230); cols.Add(plantMat);
-
-                            verts.Add(x1); verts.Add(y0); verts.Add(z1);
-                            norms.Add(0); norms.Add(1); norms.Add(0);
-                            uvs.Add(u1); uvs.Add(v1);
-                            cols.Add(shadeSun); cols.Add(shadeBlock); cols.Add(230); cols.Add(plantMat);
-
-                            verts.Add(x1); verts.Add(y1); verts.Add(z1);
-                            norms.Add(0); norms.Add(1); norms.Add(0);
-                            uvs.Add(u1); uvs.Add(v0);
-                            cols.Add(shadeSun); cols.Add(shadeBlock); cols.Add(230); cols.Add(plantMat);
-
-                            verts.Add(x0); verts.Add(y1); verts.Add(z0);
-                            norms.Add(0); norms.Add(1); norms.Add(0);
-                            uvs.Add(u0); uvs.Add(v0);
-                            cols.Add(shadeSun); cols.Add(shadeBlock); cols.Add(230); cols.Add(plantMat);
-
-                            // Лицевая сторона (Front face)
-                            indices.Add((ushort)(bv + 0));
-                            indices.Add((ushort)(bv + 1));
-                            indices.Add((ushort)(bv + 2));
-                            indices.Add((ushort)(bv + 0));
-                            indices.Add((ushort)(bv + 2));
-                            indices.Add((ushort)(bv + 3));
-
-                            // Обратная сторона (Back face - двусторонняя видимость)
-                            indices.Add((ushort)(bv + 2));
-                            indices.Add((ushort)(bv + 1));
-                            indices.Add((ushort)(bv + 0));
-                            indices.Add((ushort)(bv + 3));
-                            indices.Add((ushort)(bv + 2));
-                            indices.Add((ushort)(bv + 0));
-                        }
-                        continue;
-                    }
 
                     // ── Тонкие 3D-двери (панель толщиной 3/16 м с поворотом на 90° при открытии) ──
                     if (GameData.IsDoor(v.TypeId)) {
@@ -388,6 +308,19 @@ namespace Voxalith.Game;
                             byte shadeSun = (byte)(255f * sun);
                             byte shadeBlock = (byte)(255f * blockL);
 
+                            // Water has no baked AO. Reuse its blue channel for a shoreline
+                            // mask so very shallow waves meet the actual blocks, not a grid.
+                            bool shore = f == 2 && isWater && SaveSystem.FancyGraphics;
+                            bool left = shore && Bank(-1, 0), right = shore && Bank(1, 0);
+                            bool back = shore && Bank(0, -1), front = shore && Bank(0, 1);
+                            byte edgeMask = (byte)((left ? 1 : 0) | (right ? 2 : 0) | (back ? 4 : 0) | (front ? 8 : 0));
+                            // Fifth bit: surface of standing marsh water. Keep flows, buckets
+                            // above sea level and underground pools free of floating plants.
+                            if (f == 2 && isWater && biome == BiomeType.Swamp && world.Dimension == Dimension.Terra &&
+                                worldOffsetY + ly == WorldGenerator.SeaLevel && v.SubGridLayerMask == 0)
+                                edgeMask |= 16;
+                            bool Bank(int x, int z) => IsFaceOccluding(GetTypeIdAtOffset(neighbors, gc, lx, ly, lz, x, 0, z));
+
                             foreach (var (fx, fy, fz, fu, fv) in FaceVerts[f]) {
                                 float actualFy = (f == 2) ? selfH : (f == 3) ? 0f : (fy > 0.5f ? yTop : yBottom);
                                 float actualFu = fu;
@@ -399,7 +332,7 @@ namespace Voxalith.Game;
                                 norms.Add(nx); norms.Add(ny); norms.Add(nz);
                                 uvs.Add(u0 + (u1 - u0) * actualFu);
                                 uvs.Add(v0 + (v1 - v0) * actualFv);
-                                cols.Add(shadeSun); cols.Add(shadeBlock); cols.Add((byte)255); cols.Add(alpha);
+                                cols.Add(shadeSun); cols.Add(shadeBlock); cols.Add(isWater ? edgeMask : (byte)255); cols.Add(alpha);
                             }
 
                             indices.Add((ushort)(baseVertex + 0));

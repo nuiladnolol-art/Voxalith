@@ -389,8 +389,9 @@ public static class PostProcessing {
         return true;
     }
 
-    private static Rectangle SrcRectFbo(in Target t) => new(0, 0, t.W, t.H);
-    private static Rectangle SrcRectScreen(in Target t) => new(0, 0, t.W, -t.H);
+    // Every input is a render target, with OpenGL's bottom-left texture origin.
+    // Keep the same orientation through every pass (including additive inputs).
+    private static Rectangle SrcRect(in Target t) => new(0, 0, t.W, -t.H);
 
     private static void BeginPass(Shader sh, in Target dst) {
         Raylib.BeginTextureMode(dst.Rt);
@@ -398,7 +399,7 @@ public static class PostProcessing {
     }
 
     private static void EndPass(in Target src, in Target dst) {
-        Raylib.DrawTexturePro(src.Rt.Texture, SrcRectFbo(src), new Rectangle(0, 0, dst.W, dst.H), Vector2.Zero, 0f, Color.White);
+        Raylib.DrawTexturePro(src.Rt.Texture, SrcRect(src), new Rectangle(0, 0, dst.W, dst.H), Vector2.Zero, 0f, Color.White);
         Raylib.EndShaderMode();
         Raylib.EndTextureMode();
     }
@@ -494,7 +495,7 @@ public static class PostProcessing {
         Raylib.BeginDrawing();
         Raylib.BeginShaderMode(_fxaa);
         V2(_fxaa, "texel", new Vector2(1f / _ldr.W, 1f / _ldr.H));
-        Raylib.DrawTexturePro(_ldr.Rt.Texture, SrcRectScreen(_ldr), new Rectangle(0, 0, Raylib.GetScreenWidth(), Raylib.GetScreenHeight()), Vector2.Zero, 0f, Color.White);
+        Raylib.DrawTexturePro(_ldr.Rt.Texture, SrcRect(_ldr), new Rectangle(0, 0, Raylib.GetScreenWidth(), Raylib.GetScreenHeight()), Vector2.Zero, 0f, Color.White);
         Raylib.EndShaderMode();
         // НЕ EndDrawing — вызывающий код продолжает рисовать UI уже на экране.
     }

@@ -33,7 +33,7 @@ public sealed class ShadowMapper : IDisposable {
         uniform sampler2D texture0;
         out vec4 finalColor;
         void main() {
-            if (fragMat != 246 && texture(texture0, fragTexCoord).a < 0.5) discard; // прорези в листве
+            if (fragMat != 246 && fragMat != 245 && fragMat != 248 && texture(texture0, fragTexCoord).a < 0.5) discard; // прорези в листве
             finalColor = vec4(1.0);
         }
         """;

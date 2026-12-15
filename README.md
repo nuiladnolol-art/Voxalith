@@ -2,7 +2,7 @@
 
 Независимая авторская воксельная игра с гладкой воксельной эстетикой (Flat / Smooth Voxel), собственным лором и процедурной генерацией.
 
-[Новые модели и механика сбора урожая](docs/fieldcraft.md) · [Версии для Windows](https://github.com/nuiladnolol-art/Voxalith/releases)
+[Атлас и метки (M)](docs/trailhead.md) · [Болота и совместимость миров](docs/wetlands.md) · [Существа и урожай](docs/fieldcraft.md) · [Версии для Windows](https://github.com/nuiladnolol-art/Voxalith/releases)
 
 ## Требования
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (Windows x64)
@@ -36,7 +36,7 @@ dotnet run --project src/Voxalith.Game/Voxalith.Game.csproj -c Release -- --smok
 ./build-release.ps1 -Version v1.2.0-alpha
 ./build-installer.ps1 -Version v1.2.0-alpha
 ```
-Релизный пакет не содержит пять записей с неподтверждёнными условиями распространения. Без них фоновая музыка не играет, тотем использует синтезированный звук, а попытка воспроизведения пластинки не расходует предмет.
+В комплекте три фоновые темы, пластинка Solar Arcade и 32 эффекта из записей CC0. Источники и параметры нарезки: [реестр звуков](assets/sounds/SOURCES.tsv). [Каталог Blender, экспорт моделей, текстур и музыки](tools/Art/README.md).
 
 ## Участие и лицензия
 

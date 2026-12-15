@@ -8,6 +8,7 @@ using Voxalith.Core.Inventory;
 namespace Voxalith.Game;
 public static partial class SaveSystem {
     public static void Save(GameSession session, string path) {
+        if (session.Transient) return;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tmp = path + ".tmp";
         try {
@@ -15,7 +16,9 @@ public static partial class SaveSystem {
                 using (var gz = new GZipStream(fs, CompressionLevel.Fastest, leaveOpen: true))
                 using (var bw = new BinaryWriter(gz, Encoding.UTF8, leaveOpen: true)) {
                     bw.Write(Magic);
-                    bw.Write(Version);
+                    // Только изменённые чанки попадают в файл. Генератор остальных фиксируем
+                    // на всю жизнь мира, даже если в момент записи игрок в другом измерении.
+                    bw.Write(session.World.Generator.Revision == TerrainRevision.Classic ? ClassicVersion : Version);
                     string worldName = Path.GetFileNameWithoutExtension(path);
                     bw.Write(worldName);
                     // Мастер-сид — сид Обычного мира; Нижний и Энд выводятся из него XOR-ом.
@@ -87,6 +90,7 @@ public static partial class SaveSystem {
                         bw.Write(w.SpawnBlock.Z);
                         WriteWorldData(bw, w);
                     }
+                    session.Atlas.Write(bw);
                 }
                 // Данные должны реально лежать на диске до атомарной подмены:
                 // иначе при отключении питания File.Replace подменит файл на пустой.
@@ -304,7 +308,8 @@ public static partial class SaveSystem {
         bool savedCheats = version >= 20 ? br.ReadBoolean() : (savedGameMode == GameMode.Creative);
 
         var session = new GameSession(headless) {
-            World = new GameWorld(seed) { Dimension = savedDim },
+            World = new GameWorld(seed, TerrainRevision.Classic) { Dimension = savedDim },
+            MasterSeed = seed,
             DayNight = new DayNightCycle(timeOfDay),
             Player = new Player(),
             GameMode = savedGameMode,
@@ -314,10 +319,10 @@ public static partial class SaveSystem {
         session.World.SpawnBlock = spawn;
         if (savedDim == Dimension.Nether) {
             session.NetherWorld = session.World;
-            session.OverworldWorld = new GameWorld(seed) { Dimension = Dimension.Overworld };
+            session.OverworldWorld = new GameWorld(seed, TerrainRevision.Classic) { Dimension = Dimension.Overworld };
         } else if (savedDim == Dimension.End) {
             session.EndWorld = session.World;
-            session.OverworldWorld = new GameWorld(seed) { Dimension = Dimension.Overworld };
+            session.OverworldWorld = new GameWorld(seed, TerrainRevision.Classic) { Dimension = Dimension.Overworld };
         }
 
         var loadedPos = ReadVec3(br);
@@ -660,7 +665,7 @@ public static partial class SaveSystem {
             Dimension.Void => voidWorld,
             _ => null,
         };
-        session.World = currentWorld ?? overworld ?? new GameWorld(masterSeed) { Dimension = Dimension.Overworld };
+        session.World = currentWorld ?? overworld ?? new GameWorld(masterSeed, TerrainFor(version)) { Dimension = Dimension.Overworld };
 
         // Старые сейвы не содержали Бездну: координаты в сейве — из Бездны, но мира нет.
         // Телепортировать игрока по ним в Обычный мир нельзя — он окажется внутри камня.
@@ -673,11 +678,12 @@ public static partial class SaveSystem {
         } else {
             p.Position = loadedPos;
         }
+        if (version >= 22) TrailAtlas.Restore(br, session);
         return session;
     }
 
     private static GameWorld ReadWorldData(BinaryReader br, int seed, Dimension dim, int version) {
-        var world = new GameWorld(seed) { Dimension = dim };
+        var world = new GameWorld(seed, TerrainFor(version)) { Dimension = dim };
 
         // Босс Слизня Края (только у Энда; для других измерений — false/null)
         world.EndBossDefeated = br.ReadBoolean();

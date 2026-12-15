@@ -8,6 +8,7 @@ namespace Voxalith.Game;
 /// </summary>
 public interface IWorldNetworkSink {
     bool IsRemoteClient { get; }
+    bool RequestSwampTotem(byte slot) => false;
     void RequestHarvest(Vec3i pos, Dimension dimension) { }
     void OnBlockChanged(Vec3i pos, ushort typeId, byte mask, bool isBreak, Dimension dimension);
 }

@@ -3,8 +3,8 @@ using Raylib_cs;
 namespace Voxalith.Game;
 
 /// <summary>
-/// Процедурный текстурный атлас: 8×4 тайлов по 16×16 пикселей.
-/// Никаких файлов-ассетов — текстуры генерируются из палитры + шум.
+/// Текстурный атлас: 8×28 тайлов по 16×16 пикселей.
+/// При отсутствии PNG восстанавливаем тайл из того же рецепта.
 /// </summary>
 public static partial class TextureAtlas {
     public const int TilePx = 16;
@@ -324,7 +324,7 @@ public static partial class TextureAtlas {
             bool shouldWrite = forceOverwrite || !File.Exists(fullPath);
             if (!shouldWrite && File.Exists(fullPath)) {
                 var existing = Raylib.LoadImage(fullPath);
-                if (IsCompletelyBlackImage(existing) || tile == TWater || tile == TLava) shouldWrite = true;
+                if (IsCompletelyBlackImage(existing)) shouldWrite = true;
                 unsafe { Raylib.UnloadImage(existing); }
             }
             if (shouldWrite) {
@@ -345,8 +345,6 @@ public static partial class TextureAtlas {
 
     public static void Load() {
         if (_ready) return;
-
-        GenerateDefaultTextures(forceOverwrite: false);
 
         var atlasImage = Raylib.GenImageColor(AtlasW, AtlasH, new Color(0, 0, 0, 0));
         var fallbackProcedural = GenerateProceduralImage();

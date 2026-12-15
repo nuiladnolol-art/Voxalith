@@ -23,3 +23,7 @@ saves/
 # OS
 Thumbs.db
 Desktop.ini
+
+# Offline Blender artist tools
+tools/Art/__pycache__/
+art/*.blend[0-9]*
