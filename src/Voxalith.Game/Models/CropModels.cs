@@ -18,7 +18,7 @@ internal static class CropModels {
         return Variants[((int)crop - 1) * 16 + Math.Min((int)stage, 3) * 4 + turn];
     }
 
-    private static Vector2 Swatch(Color color) {
+    internal static Vector2 Swatch(Color color) {
         if (Palette.TryGetValue(color, out var uv)) return uv;
         int index = Palette.Count;
         int px = TextureAtlas.TilePx;
@@ -31,6 +31,7 @@ internal static class CropModels {
     }
 
     internal static void PaintPalette(ref Image image) {
+        PlacedTorch.PreparePalette();
         foreach (var (color, uv) in Palette)
             Raylib.ImageDrawPixel(ref image, (int)(uv.X * TextureAtlas.AtlasW), (int)(uv.Y * TextureAtlas.AtlasH), color);
     }

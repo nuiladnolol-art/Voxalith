@@ -65,7 +65,9 @@ jobs:
           tag_name: ${{ steps.vars.outputs.tag }}
           name: Voxalith ${{ steps.vars.outputs.tag }}
           draft: false
-          prerelease: false
+          prerelease: ${{ steps.vars.outputs.tag == 'v1.2.0-rainwatch.1' }}
+          make_latest: ${{ steps.vars.outputs.tag == 'v1.2.0-rainwatch.1' && 'false' || 'true' }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |

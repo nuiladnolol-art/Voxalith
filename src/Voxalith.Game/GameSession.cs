@@ -739,6 +739,7 @@ public sealed class GameSession : IDisposable {
 
         World.EnsureLoadedAround(Player.Position);
 
+        World.Precipitation = Weather;
         World.Tick(dt, Player);
         World.TickPickups(dt, Player);
         World.TickHostileMobs(dt, Player, this);

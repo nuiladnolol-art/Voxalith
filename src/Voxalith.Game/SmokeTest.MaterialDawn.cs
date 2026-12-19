@@ -33,6 +33,15 @@ internal static partial class SmokeTest {
             Check(valid && bounds.X > .03f && bounds.Y > .03f && bounds.Z > .03f,
                   $"{kind}: неплоский декор и рабочая экономичная геометрия");
         }
+        foreach (byte f in new byte[]{0,1,2,3,4}) {
+            var (root,tip)=PlacedTorch.Axis(f);
+            bool attached=f switch { 0=>root.Y<.01f, 1=>root.X>.97f, 2=>root.X<.03f, 3=>root.Z>.97f, _=>root.Z<.03f };
+            var mesh=PlacedTorch.Faces(f);
+            Check(attached && tip.Y>root.Y+.4f && mesh.Length==36 &&
+                  mesh.All(q => float.IsFinite(q.Normal.LengthSquared()) && q.Normal.LengthSquared()>.99f) &&
+                  mesh.Count(q => q.Detail)==6 && GameData.BTorch.LightLevel==14,
+                  $"крепление факела {f}: тонкое тело, горящий фитиль и сохранённый свет");
+        }
         var archer = new Player();
         archer.BowCharge = .8f;
         archer.UpdateBowReleasePose(0f,.016f,true);

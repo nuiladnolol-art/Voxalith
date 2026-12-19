@@ -113,6 +113,10 @@ public sealed partial class WorldRenderer : IDisposable {
         uniform int shadowsOn;
         uniform int ultra;
         uniform sampler2D shadowMap;
+        uniform int shoreOn;
+        uniform sampler2D rainHeights;
+        uniform vec3 rainOrigin;
+        uniform float rainOn;
         uniform mat4 lightVP;
         uniform float shadowTexel;
         uniform float hdr;            // 1 — кадр идёт в HDR-буфер пост-обработки
@@ -240,6 +244,57 @@ public sealed partial class WorldRenderer : IDisposable {
             return normalize(n - clamp(dx*u + dy*v, vec3(-.36), vec3(.36)) * (1.55*amount));
         }
 
+        // Exposure atlas, point sampled at cell centres. Coordinates stay fixed
+        // to the world, not the eye. R/G encode signed roof elevation.
+        float film(vec3 p) {
+            if (rainOn<=0.001 || p.y>=85.0) return 0.0;
+            vec2 pix = floor(p.xz)-rainOrigin.xz;
+            if (min(pix.x,pix.y)<0.0 || max(pix.x,pix.y)>=48.0) return 0.0;
+            vec4 h=texelFetch(rainHeights,ivec2(pix),0);
+            float roof=floor(h.r*255.+.5)*256.+floor(h.g*255.+.5)-32768.;
+            return h.b>.001 && p.y>roof+.02 ? rainOn*(1.-smoothstep(17.,23.,length(p.xz-cameraPos.xz))) : 0.;
+        }
+        // Limited rough shoreline reflections, not an extra view or screen copy:
+        // ray intersects the actual nearby surface columns and their upper solid span.
+        vec4 reflectedBank(vec3 p,vec3 r) {
+            vec4 best=vec4(0);
+            if(shoreOn==0 || r.y>.77 || length(p.xz-cameraPos.xz)>21.)return best;
+            for(int i=0;i<12;i++){
+                float fi=float(i);
+                float travel=0.65+.35*fi+.095*fi*fi;
+                vec3 h=p+r*travel;
+                ivec2 uv=ivec2(floor(h.xz)-rainOrigin.xz);
+                if(min(uv.x,uv.y)<0||max(uv.x,uv.y)>=48)break;
+                vec4 sampleHeight=texelFetch(rainHeights,uv,0);
+                int k=int(sampleHeight.b*255.+.5);
+                if(k<2 || k==7)continue;
+                float top=floor(sampleHeight.r*255.+.5)*256.+floor(sampleHeight.g*255.+.5)-32767.;
+                float span=max(1.,floor(sampleHeight.a*255.+.5));
+                float under=top-h.y;
+                float cov=smoothstep(-.18,.55,under)*(1.-smoothstep(span-.25,span+.20,under));
+                cov*=1.-smoothstep(9.,17.,travel);
+                if(cov<=best.a)continue;
+                vec3 c=k==2?vec3(.105,.205,.122):k==3?vec3(.165,.225,.115):
+                       k==4?vec3(.235,.168,.117):k==5?vec3(.252,.182,.115):
+                       k==6?vec3(.51,.44,.31):vec3(.32,.335,.33);
+                best=vec4(c,cov); if(cov>.97)break;
+            }
+            return best;
+        }
+        float rainHash(vec2 p) {
+            vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+            q+=dot(q,q.yzx+33.33);
+            return fract((q.x+q.y)*q.z);
+        }
+        vec2 ripples(vec2 p,float t,float near) {
+            vec2 id=floor(p), xy=fract(p);
+            vec2 d=xy-mix(vec2(.30),vec2(.70),vec2(rainHash(id),rainHash(id+19.)));
+            float age=fract(t*.95+rainHash(id-11.));
+            float radial=length(d), ring=radial-age*.32;
+            float width=max(.022,min(.065,fwidth(radial)*1.25));
+            float stroke=(1.-smoothstep(0.,width,abs(ring)))*(1.-age)*smoothstep(0.,.13,age);
+            return stroke*near*d/max(radial,.025);
+        }
         void main() {
             // У граней посевов UV постоянны: берём точный цвет без анизотропной фильтрации.
             vec4 texelColor = (fragMat == M_CROP || fragMat == M_FIRE || fragMat == 245)
@@ -331,6 +386,23 @@ public sealed partial class WorldRenderer : IDisposable {
                 color *= mix(.80,1.0,ao);
                 color = max(vec3(0), color);
             }
+            float wet = n.y>.9 && (fragMat==255 || fragMat==M_WATER || fragMat==M_GLASS)
+                        ? film(fragWorldPos - n*.001) : 0.;
+            float wetNear=1.-smoothstep(8.,17.,dist);
+            vec2 rings=vec2(0.);
+            if(wet>0. && wetNear>.001 && ultra==1)rings=ripples(fragWorldPos.xz*.88,time,wetNear);
+            if(wet>0. && fragMat==255) {
+                vec2 p=fragWorldPos.xz;
+                // Small discontinuous pools in troughs, rather than glossing every pixel.
+                float trough=.5+.25*sin(p.x*1.33+sin(.7*p.y))+.25*cos(p.y*1.62+.34*p.x);
+                float pool=smoothstep(.52,.79,trough)*wet;
+                float fr=.09+.79*pow(1.-clamp(dot(V,n),0.,1.),3.);
+                vec3 wn=normalize(n+vec3(rings.x,0.,rings.y)*.21);
+                vec3 refl=skyColor(reflect(-V,wn))*(.62+.38*skyL);
+                color*=1.-.23*wet;
+                color=mix(color,refl,pool*fr);
+                color+=pool*length(rings)*(.11*skyHorizon+.055*lightColor);
+            }
             float alpha = texelColor.a;
 
             // ── Светящиеся материалы (HDR → bloom) ──
@@ -360,12 +432,17 @@ public sealed partial class WorldRenderer : IDisposable {
                     wn = normalize(wn + close * vec3(.029*sin(13.0*p.x - 7.0*p.y + 2.5*time), 0,
                         .036*cos(8.0*p.x + 11.0*p.y - 3.1*time)));
                 }
+                wn=normalize(wn+wet*vec3(rings.x,0.,rings.y)*.32);
                 float viewAbove = step(fragWorldPos.y, cameraPos.y);
                 float ndv = clamp(dot(wn, V), 0.0, 1.0);
                 float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
                 vec3 R = reflect(-V, wn);
                 R.y = abs(R.y);
                 vec3 refl = skyColor(R);
+                if(ultra==1 && dimension==0 && viewAbove>0.0){
+                    vec4 bank=reflectedBank(fragWorldPos,R);
+                    refl=mix(refl,bank.rgb*(.35+1.08*skyL),.82*bank.a);
+                }
                 if (dimension != 0) refl = fogColor;
                 float reflAmt = fres * viewAbove * (0.25 + 0.75 * outdoor);
                 int mask = int(fragColor.b * 255.0 + .5);
@@ -392,6 +469,7 @@ public sealed partial class WorldRenderer : IDisposable {
                 }
                 float spec = pow(max(dot(R, L), 0.0), 220.0);
                 color += lightColor * spec * shadow * outdoor * viewAbove * mix(1.5, 3.0, hdr);
+                color += length(rings)*wet*(.22*skyHorizon+.07*lightColor);
                 alpha = mix(alpha, 1.0, clamp(fres * 0.85 * viewAbove, 0.0, 0.85));
                 if (marsh && ultra == 1 && viewAbove > 0.0 && dist < 38.0) {
                     vec4 leaf = pondLeaves(fragWorldPos.xz);
@@ -432,7 +510,7 @@ public sealed partial class WorldRenderer : IDisposable {
         "time", "windStrength", "ultra", "dimension", "lightDir", "lightColor", "sunDir", "ambientTop", "ambientBottom",
         "skyZenith", "skyHorizon", "sunsetColor", "sunsetAmount", "nightFactor", "overcast",
         "playerLightPos", "playerLightRadius", "creeperLightPos", "creeperLightRadius", "cameraPos",
-        "fogColor", "fogStart", "fogEnd", "fogMode", "shadowsOn", "shadowMap", "lightVP", "shadowTexel", "hdr",
+        "fogColor", "fogStart", "fogEnd", "fogMode", "shadowsOn", "shadowMap", "lightVP", "shadowTexel", "hdr", "rainOn", "rainHeights", "rainOrigin", "shoreOn",
     };
     private const int ShadowTextureSlot = 10;
     private readonly ShadowMapper _shadows = new();
@@ -613,6 +691,7 @@ public sealed partial class WorldRenderer : IDisposable {
     }
 
     private void UnbindShadowMap() {
+        if(_rainBound){Rlgl.ActiveTextureSlot(11);Rlgl.DisableTexture();Rlgl.ActiveTextureSlot(0);_rainBound=false;}
         if (!_shadowBound) return;
         Rlgl.ActiveTextureSlot(ShadowTextureSlot);
         Rlgl.DisableTexture();
@@ -699,6 +778,7 @@ public sealed partial class WorldRenderer : IDisposable {
         SetF("fogEnd", fogEnd);
         SetI("fogMode", fogMode);
 
+        BindRainMap(camPos);
         BindShadowMap();
 
         unsafe {
@@ -810,39 +890,10 @@ public sealed partial class WorldRenderer : IDisposable {
             var light = GetLightFactor(p);
 
             if (v.TypeId == GameData.BTorch.Id) {
-                byte torchFacing = v.SubGridLayerMask;
-                var woodCol = ShadeColor(new Color(130, 90, 48, 255), light, p);
-                var headCol = ShadeColor(new Color(55, 42, 38, 255), light, p);
-
-                Rlgl.PushMatrix();
-                Vector3 flamePos;
-
-                if (torchFacing == 1) {
-                    Rlgl.Translatef(pos.X + 0.82f, pos.Y + 0.32f, pos.Z + 0.5f);
-                    Rlgl.Rotatef(28f, 0f, 0f, 1f);
-                    flamePos = new Vector3(pos.X + 0.62f, pos.Y + 0.65f, pos.Z + 0.5f);
-                } else if (torchFacing == 2) {
-                    Rlgl.Translatef(pos.X + 0.18f, pos.Y + 0.32f, pos.Z + 0.5f);
-                    Rlgl.Rotatef(-28f, 0f, 0f, 1f);
-                    flamePos = new Vector3(pos.X + 0.38f, pos.Y + 0.65f, pos.Z + 0.5f);
-                } else if (torchFacing == 3) {
-                    Rlgl.Translatef(pos.X + 0.5f, pos.Y + 0.32f, pos.Z + 0.82f);
-                    Rlgl.Rotatef(-28f, 1f, 0f, 0f);
-                    flamePos = new Vector3(pos.X + 0.5f, pos.Y + 0.65f, pos.Z + 0.62f);
-                } else if (torchFacing == 4) {
-                    Rlgl.Translatef(pos.X + 0.5f, pos.Y + 0.32f, pos.Z + 0.18f);
-                    Rlgl.Rotatef(28f, 1f, 0f, 0f);
-                    flamePos = new Vector3(pos.X + 0.5f, pos.Y + 0.65f, pos.Z + 0.38f);
-                } else {
-                    Rlgl.Translatef(pos.X + 0.5f, pos.Y + 0.25f, pos.Z + 0.5f);
-                    flamePos = new Vector3(pos.X + 0.5f, pos.Y + 0.52f, pos.Z + 0.5f);
-                }
-
-                Raylib.DrawCube(Vector3.Zero, 0.10f, 0.50f, 0.10f, woodCol);
-                Raylib.DrawCube(new Vector3(0f, 0.22f, 0f), 0.12f, 0.10f, 0.12f, headCol);
-                Rlgl.PopMatrix();
-
-                _flameBatch.Add((flamePos, 0.24f));
+                // Never float a flame over a chunk that has not reached the GPU yet.
+                if (_world.ChunkAt(pos) is not { MeshUploaded:true }) continue;
+                var tip = PlacedTorch.Axis(v.SubGridLayerMask).Tip + new Vector3(pos.X,pos.Y,pos.Z);
+                _flameBatch.Add((tip,.235f));
             } else if (v.TypeId == GameData.BEndPortalFrame.Id && (v.SubGridLayerMask & 1) != 0) {
                 var gemPos = new Vector3(pos.X + 0.5f, pos.Y + 1.14f, pos.Z + 0.5f);
                 var gemCol = ShadeColor(new Color(120, 235, 140, 255), light, p);
@@ -872,10 +923,26 @@ public sealed partial class WorldRenderer : IDisposable {
                     p.Y = t.Y + 0.25f;
                     szY = 0.505f;
                 }
-                Raylib.DrawCubeWires(p, 1.005f, szY, 1.005f, Color.Black);
+                bool crop=Crops.KindOf(v.TypeId)!=CropKind.None;
+                if(crop){
+                    // Short soil-level corners mark the selected bed, not a
+                    // black one-metre cage hanging in the air over its sprouts.
+                    var outline=v.SubGridLayerMask>=Crops.Ripe?new Color(250,217,123,230):new Color(186,219,154,225);
+                    for(int dx=0;dx<=1;dx++)for(int dz=0;dz<=1;dz++){
+                        var a=new Vector3(t.X+.06f+.88f*dx,t.Y+.023f,t.Z+.06f+.88f*dz);
+                        Raylib.DrawLine3D(a,a+Vector3.UnitX*(dx==0?.17f:-.17f),outline);
+                        Raylib.DrawLine3D(a,a+Vector3.UnitZ*(dz==0?.17f:-.17f),outline);
+                    }
+                } else if (v.TypeId == GameData.BTorch.Id) {
+                    var (a,b)=PlacedTorch.Axis(v.SubGridLayerMask);
+                    Vector3 origin=new(t.X,t.Y,t.Z);
+                    var lo=Vector3.Min(a,b)-new Vector3(.075f,.01f,.075f);
+                    var hi=Vector3.Max(a,b)+new Vector3(.075f,.045f,.075f);
+                    Raylib.DrawBoundingBox(new BoundingBox(origin+lo,origin+hi),Color.Black);
+                } else Raylib.DrawCubeWires(p, 1.005f, szY, 1.005f, Color.Black);
 
                 // Визуальные стадии разрушения блока (трещины)
-                if (_session.Player.BreakProgress > 0f && _session.Player.BreakDuration > 0f) {
+                if (!crop && v.TypeId != GameData.BTorch.Id && _session.Player.BreakProgress > 0f && _session.Player.BreakDuration > 0f) {
                     float ratio = Math.Clamp(_session.Player.BreakProgress / _session.Player.BreakDuration, 0f, 1f);
                     DrawBlockDamageOverlay(p, ratio);
                 }
@@ -887,13 +954,15 @@ public sealed partial class WorldRenderer : IDisposable {
 
     /// <summary>Пламя: пара аддитивных кубиков с дрожанием (вызывается внутри общего BeginBlendMode(Additive)).</summary>
     private static void DrawFlame(Vector3 pos, float size) {
-        float jx = (ParticleRng.NextSingle() - 0.5f) * 0.12f;
-        float jz = (ParticleRng.NextSingle() - 0.5f) * 0.12f;
-        float pulse = 0.85f + 0.15f * MathF.Sin((float)(ParticleRng.NextDouble() * MathF.Tau));
-        var inner = C(255, 180, 60, 200);
-        var outer = C(255, 90, 20, 140);
-        Raylib.DrawCube(pos + new Vector3(jx, 0.1f, jz), size * 0.5f * pulse, size * pulse, size * 0.5f * pulse, outer);
-        Raylib.DrawCube(pos + new Vector3(-jx * 0.5f, 0.16f, -jz * 0.5f), size * 0.3f * pulse, size * 0.55f * pulse, size * 0.3f * pulse, inner);
+        // Correlated sway rather than a cube teleporting to a new random offset every frame.
+        float t=(float)(Raylib.GetTime()%3000) + pos.X*.63f + pos.Z*1.23f;
+        float sway=size*(.085f*MathF.Sin(5*t)+.036f*MathF.Sin(11*t));
+        float h=size*(.93f+.10f*MathF.Sin(7*t));
+        var belly=pos+new Vector3(sway*.38f,h*.32f,0);
+        var tip=pos+new Vector3(sway,h,sway*.24f);
+        Raylib.DrawCylinderEx(pos,belly,size*.15f,size*.28f,5,C(242,111,32,230));
+        Raylib.DrawCylinderEx(belly,tip,size*.28f,.001f,5,C(255,152,44,215));
+        Raylib.DrawCylinderEx(pos+Vector3.UnitY*.008f,belly+Vector3.UnitY*h*.25f,size*.15f,.002f,5,C(255,228,123,255));
     }
 
     private static readonly (Vector2 A, Vector2 B)[] CrackPattern = new (Vector2, Vector2)[] {
@@ -1036,6 +1105,7 @@ public sealed partial class WorldRenderer : IDisposable {
     public void Dispose() {
         UnhookWorldEvents();
         _shadows.Dispose();
+        if (_rainMap.Id!=0) Raylib.UnloadTexture(_rainMap);
         if (_skyShaderReady) { Raylib.UnloadShader(_skyShader); _skyShaderReady = false; }
         if (_materialReady) {
             unsafe {

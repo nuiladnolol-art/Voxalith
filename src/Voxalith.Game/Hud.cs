@@ -40,6 +40,30 @@ public static class Hud {
         if (harvest) Fonts.DrawShadowed(action, cx - width / 2 + 12, y + 15, 15, accent, 1);
     }
 
+    private static Vec3i _soilCell;
+    private static int _soilSeed;
+    private static double _soilAt=-100;
+    private static GameWorld.SoilWater _soilWater;
+    private static WeatherType _soilWeather;
+    private static void DrawSoilLabel(GameSession s, Vec3i cropCell, int cx,int y) {
+        double now=s.TotalPlaySeconds;
+        if (cropCell!=_soilCell || _soilSeed!=s.World.Seed || _soilWeather!=s.Weather ||
+            now<_soilAt || now-_soilAt>.28) {
+            _soilWater=s.World.WaterAtCrop(cropCell); _soilAt=now;
+            _soilCell=cropCell;_soilSeed=s.World.Seed;_soilWeather=s.Weather;
+        }
+        string text=_soilWater switch {
+            GameWorld.SoilWater.Rain => "Грядку поливает дождь",
+            GameWorld.SoilWater.Irrigated => "Грядку питает вода",
+            _ => "Сухая грядка"
+        };
+        var accent=_soilWater==GameWorld.SoilWater.Dry?new Color(237,199,130,255):new Color(146,212,239,255);
+        float width=Fonts.Measure(text,18)+30;
+        Raylib.DrawRectangleRounded(new Rectangle(cx-width/2,y,width,29),.35f,4,new Color(19,30,31,220));
+        Raylib.DrawRectangle((int)(cx-width/2+6),y+7,3,15,accent);
+        Fonts.DrawShadowed(text,cx-width/2+15,y+4,18,accent,1);
+    }
+
     public static void Draw(GameSession session, float dt) {
         int w = Ui.Vw, h = Ui.Vh;
         var player = session.Player;
@@ -55,6 +79,10 @@ public static class Hud {
                 harvest = Crops.Ready(session.World, session.TargetBlock, target)
                        && session.GameMode == GameMode.Survival && player.SelectedItem == null;
                 DrawCropHint(cx, cy + 26, target.SubGridLayerMask, harvest);
+            }
+            if(session.Ui==UiState.Playing && session.TitleTimer<=0 && player.SelectedItem is { } tool && GameData.IsHoe(tool.Id)) {
+                if(tbId==GameData.BFarmland.Id) DrawSoilLabel(session,session.TargetBlock+new Vec3i(0,1,0),cx,cy+26);
+                else if(Crops.KindOf(tbId)!=CropKind.None)DrawSoilLabel(session,session.TargetBlock,cx,cy+44);
             }
             isInteractable = harvest || tbId == GameData.BWorkbench.Id || tbId == GameData.BFurnace.Id ||
                              tbId == GameData.BChest.Id || tbId == GameData.BBed.Id ||
@@ -291,6 +319,19 @@ public static class Hud {
             Fonts.DrawShadowed(session.ActionbarText, barX, barY, fontSize, col);
         }
 
+        // First-person meshes share a dedicated depth interval. Preserve world/HUD color
+        // but discard world or stale post-FX backbuffer depth before drawing either hand.
+        Rlgl.DrawRenderBatchActive();
+        Rlgl.EnableDepthMask();
+        Rlgl.ColorMask(false,false,false,false);
+        Rlgl.ClearScreenBuffers();
+        Rlgl.ColorMask(true,true,true,true);
+        var savedProjection=Rlgl.GetMatrixProjection();
+        var savedView=Rlgl.GetMatrixModelview();
+        Rlgl.MatrixMode(MatrixMode.Projection); Rlgl.LoadIdentity();
+        Rlgl.Ortho(0,w,h,0,0,1);
+        Rlgl.MatrixMode(MatrixMode.ModelView);
+        Rlgl.SetMatrixModelView(System.Numerics.Matrix4x4.Identity);
         var mainMotion=player.Hands.ForHand(left:false);
         var offMotion=player.Hands.ForHand(left:true);
         var shownMain=player.Hands.Main.Visual(player.SelectedItem);
@@ -324,6 +365,10 @@ public static class Hud {
                 ItemModels.DrawPresented(0,slot,mainMotion.Swing,player.SkinName,left:false);
             }
         }
+
+        Rlgl.DrawRenderBatchActive();
+        Rlgl.SetMatrixProjection(savedProjection);
+        Rlgl.SetMatrixModelView(savedView);
 
         // Здоровье (сердечки слева), Сытость (окорочка справа) и Кислород (в режиме Выживания)
         if (session.GameMode != GameMode.Creative) {

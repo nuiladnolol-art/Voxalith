@@ -29,7 +29,6 @@ public sealed class FireSystem {
     public void UnregisterCampfire(Vec3i pos) => Campfires.Remove(pos);
 
     public void OnChunkUnloaded(Vec3i chunkCoord) {
-        Burning.Remove(new Vec3i()); // noop safeguard
         var toRemove = new List<Vec3i>();
         foreach (var p in Burning.Keys) {
             if ((p.X >> 5) == chunkCoord.X && (p.Y >> 5) == chunkCoord.Y && (p.Z >> 5) == chunkCoord.Z) {
@@ -102,10 +101,18 @@ public sealed class FireSystem {
         _burningSnapshot.AddRange(Burning.Keys);
         foreach (var pos in _burningSnapshot) {
             if (_world.TryGetChunk(Chunk.CoordOf(pos)) == null) continue;
+            // An exposed ordinary flame cannot carry fire through wet woodland.
+            // Extinguish, do not burn out: the timber is preserved, no ash drops.
+            // Built fireplaces and active lava remain heat sources.
+            if (_world.RainReaches(pos + new Vec3i(0,1,0), _world.Precipitation)) {
+                Extinguish(pos);
+                continue;
+            }
             // Проверяем соседей в радиусе 1 блока во все стороны
             foreach (var d in WorldGridDirs) {
                 var target = pos + d;
                 if (_world.TryGetChunk(Chunk.CoordOf(target)) == null) continue;
+                if (_world.RainReaches(target + new Vec3i(0,1,0), _world.Precipitation)) continue;
                 var vox = _world.GetVoxel(target);
                 if (vox.TypeId == 0) {
                     // Если рядом воздух, проверяем опору или соседние горючие блоки

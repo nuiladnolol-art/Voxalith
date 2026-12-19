@@ -35,6 +35,7 @@ public sealed partial class GameWorld {
                 if (_chunks.TryGetValue(cc, out var gc)) {
                     gc.UnloadMesh();
                     _chunks.Remove(cc);
+                    RemoveRainChunk(cc);
                     _lightDirty.Remove(gc);
                     _meshDirty.Remove(gc);
                     _decor.Remove(cc);

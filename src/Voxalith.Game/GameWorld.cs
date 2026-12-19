@@ -166,6 +166,7 @@ public sealed partial class GameWorld : IDisposable {
             gc.RecomputeAllSurfaces();
             lock (_chunksLock) {
                 _chunks[cc] = gc;
+                AddRainChunk(gc);
             }
             ScanDecorations(gc);
             if (Dimension == Dimension.End) {
@@ -705,7 +706,7 @@ public sealed partial class GameWorld : IDisposable {
         }
         var gc = new GameChunk(cc, core);
         gc.RecomputeAllSurfaces();
-        _chunks[cc] = gc;
+        lock (_chunksLock) { _chunks[cc] = gc; AddRainChunk(gc); }
         if (!fromNetwork) _modifiedChunks.Add(cc);
         _generated.Add(cc);   // пришёл из сейва/сети — генератор его не трогает
         ScanDecorations(gc);
@@ -1257,7 +1258,7 @@ public sealed partial class GameWorld : IDisposable {
                 if (light < 8) continue;
 
                 // Наличие воды ускоряет рост в 2.5 раза
-                bool hydrated = HasWaterNearby(pos, 4);
+                bool hydrated = CropHydrated(pos);
                 double growthChance = hydrated ? 0.08 : 0.03; // ~18с на стадию с водой, ~50с без воды
                 if (_random.NextDouble() < growthChance) {
                     int currentStage = vox.SubGridLayerMask; // 0..3
@@ -1649,6 +1650,7 @@ public sealed partial class GameWorld : IDisposable {
         lock (_chunksLock) {
             foreach (var gc in _chunks.Values) gc.UnloadMesh();
             _chunks.Clear();
+            _rainColumns.Clear();
         }
     }
 }

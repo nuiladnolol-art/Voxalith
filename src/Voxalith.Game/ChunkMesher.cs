@@ -130,14 +130,16 @@ namespace Voxalith.Game;
                     var crop = Crops.KindOf(v.TypeId);
                     var decor = CropModels.Decoration(v.TypeId, v.TypeId == GameData.BTallGrass.Id
                         ? GetFoliageBiomeTile(BiomeAt(lx, lz)) : (byte)0);
-                    if (crop != CropKind.None || decor != CropModels.Decor.None) {
+                    bool torch = v.TypeId == GameData.BTorch.Id;
+                    if (torch || crop != CropKind.None || decor != CropModels.Decor.None) {
                         if (pass == 1) continue;
                         int wx = gc.Coord.X * Chunk.SizeX + lx, wz = gc.Coord.Z * Chunk.SizeZ + lz;
                         var origin = new Vector3(wx, gc.Coord.Y * Chunk.SizeY + ly, wz);
                         var (sun, blockL) = GetFaceLight(neighbors, gc, lx, ly, lz, 0, 0, 0);
-                        var faces = crop != CropKind.None ? CropModels.Get(crop, v.SubGridLayerMask, wx, wz)
+                        var faces = torch ? PlacedTorch.Faces(v.SubGridLayerMask)
+                            : crop != CropKind.None ? CropModels.Get(crop, v.SubGridLayerMask, wx, wz)
                             : CropModels.Get(decor, wx, wz, !SaveSystem.FancyGraphics);
-                        byte material = decor switch {
+                        byte material = torch ? Mat.FixedDecor : decor switch {
                             CropModels.Decor.Flame => Mat.Fire,
                             CropModels.Decor.Rail or CropModels.Decor.Plate or CropModels.Decor.Web => Mat.FixedDecor,
                             _ => Mat.Crop
@@ -156,7 +158,7 @@ namespace Voxalith.Game;
                             norms.Add(face.Normal.X); norms.Add(face.Normal.Y); norms.Add(face.Normal.Z);
                             uvs.Add(face.Uv.X); uvs.Add(face.Uv.Y);
                             cols.Add((byte)(255 * sun)); cols.Add((byte)(255 * blockL));
-                            cols.Add((byte)(185 + 70 * Math.Clamp(local.Y * 2, 0, 1))); cols.Add(material);
+                            cols.Add((byte)(185 + 70 * Math.Clamp(local.Y * 2, 0, 1))); cols.Add(torch && face.Detail ? Mat.Emissive : material);
                         }
                         continue;
                     }

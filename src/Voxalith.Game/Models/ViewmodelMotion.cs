@@ -12,6 +12,12 @@ internal sealed class ViewmodelMotion {
     internal readonly Hand Off = new();
     private float _time, _stride, _walking, _running, _mining, _mineTime, _food;
     private float _age;
+    private float _landStrength, _landAge = 1;
+    internal void Land(float height) {
+        if (height <= .24f) return;
+        _landStrength = Math.Clamp((height-.24f)/2.6f,0f,1f);
+        _landAge = 0;
+    }
     private Gesture _action;
     private int _actionSlot = -1;
     private bool _wasMining;
@@ -49,6 +55,10 @@ internal sealed class ViewmodelMotion {
         dt=Math.Clamp(dt,0f,.075f);
         _time=(_time+dt*1.65f)%MathF.Tau;
         _age+=dt;
+        _landAge+=dt;
+        // Brief dip on impact and one small recovery. Camera and aim never move.
+        float land = _landAge < .40f ? _landStrength *
+            MathF.Sin(_landAge * 18f) * MathF.Exp(-_landAge * 9f) : 0f;
         if (_actionSlot != p.SelectedSlot || _age>=Length(_action)) _action=Gesture.None;
         bool pailAction = _action is Gesture.Scoop or Gesture.Pour;
         // Keep the same pail on the hand through the downward or tipping stroke.
@@ -74,7 +84,7 @@ internal sealed class ViewmodelMotion {
         float bobY = MathF.Cos(2f*_stride) * _walking;
         float breathing = MathF.Sin(_time);
         float x=bobX*(4f+7f*_running) + p.ViewmodelSwayX;
-        float y=bobY*(3f+6f*_running) + breathing*.90f + 13f*_running + p.ViewmodelSwayY;
+        float y=bobY*(3f+6f*_running) + breathing*.90f + 13f*_running + land*57f + p.ViewmodelSwayY;
         float roll=bobX*(.036f+.073f*_running) + p.ViewmodelSwayRot;
         if (GameData.IsAxe(id)) {
             x-=arc*67f*_mining; y-=arc*41f*_mining; roll+=arc*1.08f*_mining;
@@ -116,7 +126,7 @@ internal sealed class ViewmodelMotion {
         _mainPose = new(Approach(_mainPose.X,x,dt,25f),Approach(_mainPose.Y,y,dt,25f),
                         Approach(_mainPose.Swing,roll,dt,27f),_food,0f);
         _offPose = new(-bobX*(4+6*_running)-p.ViewmodelSwayX*.3f,
-                      -bobY*(2.7f+4*_running)+breathing*.7f+11*_running,
+                      -bobY*(2.7f+4*_running)+breathing*.7f+11*_running+land*45f,
                       -bobX*(.038f+.053f*_running)-p.ViewmodelSwayRot*.3f,0f,0f);
     }
 

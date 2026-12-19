@@ -21,6 +21,7 @@ internal static partial class SmokeTest {
         Program.RegisterTiles();
         var swAll = System.Diagnostics.Stopwatch.StartNew();
         try {
+            Timed("rainwatch", TestRainwatch);
             Timed("wetlands", TestWetlands);
             Timed("materials", TestMaterialDawn);
             Timed("trailhead", TestTrailhead);

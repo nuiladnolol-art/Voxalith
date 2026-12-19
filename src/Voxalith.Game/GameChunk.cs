@@ -16,6 +16,10 @@ public sealed class GameChunk {
     /// Мировая y верхнего твёрдого блока для каждой колонки (x, z) чанка.
     public readonly int[] Surface = new int[Chunk.SizeX * Chunk.SizeZ];
 
+    // Local Y + 1 of the uppermost precipitation catcher; 0 is an empty column.
+    // Skylight is separate: a glass roof admits light, not rain.
+    internal readonly byte[] RainSurface = new byte[Chunk.SizeX * Chunk.SizeZ];
+
     public readonly List<Mesh> Meshes = new();
     public readonly List<Mesh> TranslucentMeshes = new();
     public bool MeshUploaded;
@@ -33,17 +37,22 @@ public sealed class GameChunk {
     /// <summary>Пересчитывает карту поверхности колонки (x, z) по данным чанка.</summary>
     public void RecomputeSurfaceColumn(int lx, int lz) {
         int surface = int.MinValue;
+        byte rain = 0;
         for (int ly = Chunk.SizeY - 1; ly >= 0; ly--) {
             var v = Chunk.Get(lx, ly, lz);
             if (v.TypeId != 0) {
                 var b = GameData.GetBlock(v.TypeId);
-                if (b.IsOpaque) {
+                if (rain == 0 && (b.IsSolid || b.Id == GameData.BWater.Id || b.Id == GameData.BLava.Id))
+                    rain = (byte)(ly + 1);
+                if (b.IsOpaque && surface == int.MinValue) {
                     surface = Coord.Y * Chunk.SizeY + ly;
-                    break;
                 }
+                if (rain != 0 && surface != int.MinValue) break;
             }
         }
-        Surface[SurfaceIndex(lx, lz)] = surface;
+        int i = SurfaceIndex(lx,lz);
+        Surface[i] = surface;
+        RainSurface[i] = rain;
     }
 
     public void RecomputeAllSurfaces() {

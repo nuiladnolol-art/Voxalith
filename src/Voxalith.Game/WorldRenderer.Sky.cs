@@ -192,6 +192,7 @@ public sealed partial class WorldRenderer {
         Vector3 camUp = Vector3.Cross(camRight, camFwd);
 
         // Светила находятся на бесконечности: отключаем depth test и depth write, чтобы не вырезать дыр в облаках
+        Rlgl.DrawRenderBatchActive(); // rlEnd queues vertices; brackets must surround the actual GPU draw.
         Rlgl.DisableDepthTest();
         Rlgl.DisableDepthMask();
 
@@ -250,6 +251,7 @@ public sealed partial class WorldRenderer {
                 moonPos, camRight, camUp, 26f, 26f, C(255, 255, 255, (int)(moonA * 255)));
         }
 
+        Rlgl.DrawRenderBatchActive(); // Transparent texels of the sun/moon quad must never write world depth.
         Rlgl.EnableDepthTest();
         Rlgl.EnableDepthMask();
     }
@@ -403,38 +405,94 @@ public sealed partial class WorldRenderer {
     public void DrawWeather(Camera3D camera) {
         if (_session.Weather == WeatherType.Clear || _world.Dimension != Dimension.Overworld) return;
 
-        var pPos = _session.Player.Position;
-        int px = (int)MathF.Floor(pPos.X), py = (int)MathF.Floor(pPos.Y), pz = (int)MathF.Floor(pPos.Z);
-        int playerSurface = _world.Generator.SurfaceHeight(px, pz);
-        // Если игрок находится глубоко в пещере под землей, осадки перед глазами не рисуются
-        if (py < playerSurface - 3 && _world.IsSolidAt(new Vec3i(px, py + 2, pz))) return;
-
-        bool isSnow = py >= 85; // Снег на горных вершинах
-        float time = (float)Raylib.GetTime();
-
-        var rainColor = new Color(130, 160, 240, 160);
-        var snowColor = new Color(245, 245, 255, 200);
-
-        int count = SaveSystem.ParticlesMode == 0 ? 16 : (SaveSystem.ParticlesMode == 1 ? 36 : 64);
-        for (int i = 0; i < count; i++) {
-            float offX = ((i * 17 + (int)(time * 12f)) % 32) - 16;
-            float offZ = ((i * 23 + (int)(time * 15f)) % 32) - 16;
-            float fall = (time * (isSnow ? 5f : 24f) + i * 1.5f) % 20f;
-            float offY = 14f - fall;
-
-            var dropPos = camera.Position + new Vector3(offX, offY, offZ);
-            int dx = (int)MathF.Floor(dropPos.X), dy = (int)MathF.Floor(dropPos.Y), dz = (int)MathF.Floor(dropPos.Z);
-            // Читаем кэшированную поверхность загруженного чанка вместо тяжёлого 10-октавного шума на каждую каплю.
-            int surf = _world.GetColumnSurfaceHeight(dx, dz);
-            if (surf == int.MinValue) surf = playerSurface;
-            if (dy < surf) continue; // Капли не проходят сквозь землю и крыши
-
-            if (isSnow) {
-                Raylib.DrawCube(dropPos, 0.18f, 0.18f, 0.18f, snowColor);
-            } else {
-                Raylib.DrawLine3D(dropPos, dropPos - new Vector3(0.1f, 0.9f, 0.1f), rainColor);
+        bool storm = _session.Weather==WeatherType.Thunder;
+        // Stationary cells and a continuous descent: moving the camera no longer
+        // translates the rain sheet. One hash per column, no per-frame RNG.
+        var eye = camera.Position;
+        int mode=SaveSystem.ParticlesMode, step=mode==0?3:2, radius=mode==0?9:mode==1?13:17;
+        float t=(float)(_session.TotalPlaySeconds%4096.0);
+        int bx=(int)MathF.Floor(eye.X/step), bz=(int)MathF.Floor(eye.Z/step);
+        int cells=radius/step;
+        float sky=.47f+.53f*(1f-Atmosphere.Night);
+        var rgb=new Color((byte)(169*sky),(byte)(202*sky),(byte)(225*sky),(byte)255);
+        Rlgl.DrawRenderBatchActive();
+        Rlgl.DisableDepthMask();
+        Rlgl.Begin((int)DrawMode.Lines);
+        for(int dz=-cells;dz<=cells;dz++)for(int dx=-cells;dx<=cells;dx++){
+            int ix=bx+dx,iz=bz+dz; uint h=WeatherHash(ix,iz);
+            float x=(ix+((h&1023)+.5f)/1024f)*step;
+            float z=(iz+(((h>>10)&1023)+.5f)/1024f)*step;
+            float distSq=(x-eye.X)*(x-eye.X)+(z-eye.Z)*(z-eye.Z);
+            float fade=Math.Clamp((1f-distSq/(radius*radius))*2.6f,0,1);
+            if(fade<=0)continue;
+            int wx=(int)MathF.Floor(x),wz=(int)MathF.Floor(z);
+            int top=_world.RainTop(wx,wz); if(top==int.MinValue)continue;
+            var v=_world.GetVoxel(new(wx,top,wz));
+            float surface=top+(v.TypeId==GameData.BWater.Id || v.TypeId==GameData.BLava.Id ?
+                ChunkMesher.GetFluidHeight(v.TypeId,v.SubGridLayerMask):1f);
+            float phase=((h>>20)+.5f)/4096f;
+            bool snow=surface>=GameWorld.SnowLine;
+            float span=14f, speed=snow?2.2f:storm?22f:15f;
+            float y=phase*span-t*speed;
+            y+=MathF.Ceiling((eye.Y+8f-y)/span-1f)*span;
+            byte a=(byte)((snow?195:storm?146:115)*fade);
+            if(y>surface){
+                if(snow){
+                    float sx=x+.24f*MathF.Sin(t*1.8f+phase*25f),sz=z+.15f*MathF.Cos(t+phase*40);
+                    Rlgl.Color4ub(218,229,239,a);
+                    Rlgl.Vertex3f(sx-.058f,y,sz);Rlgl.Vertex3f(sx+.058f,y+.015f,sz);
+                    Rlgl.Vertex3f(sx,y-.058f,sz);Rlgl.Vertex3f(sx,y+.058f,sz);
+                }else{
+                    // Tip stays inside its own catchment cell even at a roof edge.
+                    float len=Math.Min(storm?.79f:.52f,y-surface);
+                    float lean=Math.Min(len*.19f, x-wx);
+                    Rlgl.Color4ub(rgb.R,rgb.G,rgb.B,(byte)(a/5));Rlgl.Vertex3f(x-lean,y,z);
+                    Rlgl.Color4ub(rgb.R,rgb.G,rgb.B,a);Rlgl.Vertex3f(x,y-len,z);
+                }
             }
         }
+        Rlgl.End();Rlgl.DrawRenderBatchActive();Rlgl.EnableDepthMask();
+    }
+    internal static uint WeatherHash(int x,int z) {
+        unchecked {
+            uint k=((uint)x*0x9e3779b1u+0x32a6b9c5u);
+            k^=k>>13;k*=0x27d4eb2du;k+=((uint)z*0x85ebca77u);
+            k^=k>>16;k*=0x7feb352du;k^=k>>15;k*=0x846ca68bu;return k^(k>>16);
+        }
+    }
+
+    private Texture2D _rainMap;
+    private readonly Color[] _rainPixels=new Color[48*48];
+    private double _rainRefresh=-1;
+    private int _rainX=int.MinValue,_rainZ;
+    private bool _rainBound;
+    private void BindRainMap(Vector3 eye){
+        var rain=Atmosphere.Overcast;
+        SetF("rainOn",0);SetI("shoreOn",0);
+        bool reflective=SaveSystem.GraphicsQuality==SaveSystem.GraphicsPreset.Fabulous;
+        if(_world.Dimension!=Dimension.Overworld || (rain<.015f && !reflective) ||
+           SaveSystem.GraphicsQuality==SaveSystem.GraphicsPreset.Fast)return;
+        int x=((int)MathF.Floor(eye.X)&~3)-22,z=((int)MathF.Floor(eye.Z)&~3)-22;
+        if(_rainMap.Id==0){
+            var img=Raylib.GenImageColor(48,48,Color.Blank);
+            _rainMap=Raylib.LoadTextureFromImage(img);Raylib.UnloadImage(img);
+            if(_rainMap.Id==0)return;
+            Raylib.SetTextureFilter(_rainMap,TextureFilter.Point);
+        }
+        if(x!=_rainX || z!=_rainZ || _session.TotalPlaySeconds>=_rainRefresh){
+            _rainX=x;_rainZ=z;_rainRefresh=_session.TotalPlaySeconds+(rain>.015f?.30:.65);
+            for(int iz=0;iz<48;iz++)for(int ix=0;ix<48;ix++) {
+                int h=_world.RainTop(x+ix,z+iz);
+                int code=h is >=-32768 and <=32767 ? h+32768 : 0;
+                byte type=(byte)(h is >=-32768 and <=32767 ? 1:0), depth=1;
+                if(reflective)_world.SampleShore(x+ix,z+iz,h,out type,out depth);
+                _rainPixels[iz*48+ix]=new Color((byte)(code>>8),(byte)(code&255),type,depth);
+            }
+            Raylib.UpdateTexture(_rainMap,_rainPixels);
+        }
+        SetI("shoreOn",reflective?1:0);SetI("rainHeights",11);SetV3("rainOrigin",new(x,0,z));SetF("rainOn",rain);
+        Rlgl.ActiveTextureSlot(11);Rlgl.EnableTexture(_rainMap.Id);Rlgl.ActiveTextureSlot(0);
+        _rainBound=true;
     }
 
     private static Color C(int r, int g, int b, int a = 255) => new((byte)r, (byte)g, (byte)b, (byte)a);

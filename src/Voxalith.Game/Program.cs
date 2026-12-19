@@ -1,4 +1,5 @@
 ﻿using Raylib_cs;
+using Voxalith.Core;
 using Voxalith.Shared;
 using Voxalith.Core.Inventory;
 using Voxalith.Core.World;
@@ -181,6 +182,40 @@ public static class Program {
                 if (args[i] == "--shot-fly") { session.GameMode = GameMode.Creative; session.Player.IsFlying = true; }
                 if (args[i] == "--shot-shadows" && i + 1 < args.Length && int.TryParse(args[i + 1], out int shq)) SaveSystem.ShadowQuality = shq;
                 if (args[i] == "--shot-postfx" && i + 1 < args.Length && int.TryParse(args[i + 1], out int pfx)) SaveSystem.PostFxMode = pfx;
+            }
+            // Optional reproducible graphics fixture. Only reached for --autoshot transient worlds.
+            int itemArgument = Array.IndexOf(args, "--shot-item");
+            if (itemArgument >= 0 && itemArgument+1 < args.Length && ushort.TryParse(args[itemArgument+1],out ushort itemId)) {
+                session.Player.Inventory.Clear();
+                if (GameData.Items.TryGetValue(itemId,out var selected))
+                    session.Player.Inventory.TryInsert(GameData.NewItem(selected),1);
+                session.Player.SelectedSlot=0;
+            }
+            // Only for the transient native graphics QA world. Small outdoor
+            // demonstration plot; uses exactly the same blocks/growth/HUD as play.
+            if (args.Contains("--shot-garden")) {
+                int gx=-2217,gz=-1080,gy=36;
+                for(int x=-4;x<=4;x++)for(int z=-1;z<=7;z++){
+                    for(int y=0;y<=5;y++)session.World.SetBlock(new(gx+x,gy+y,gz+z),0);
+                    bool path=x==0 || x==-4 || x==4 || z<1 || z==7;
+                    session.World.SetBlock(new(gx+x,gy,gz+z),path?GameData.BPlanks.Id:GameData.BFarmland.Id);
+                    if(!path && z!=2){
+                        var plant=x>0?GameData.BCarrotCrop:GameData.BPotatoCrop;
+                        var v=GameWorld.MakePlacedVoxel(plant);v.SubGridLayerMask=(byte)(1+((x+6+z)%3));
+                        session.World.SetVoxelRaw(new(gx+x,gy+1,gz+z),v);
+                    }
+                    if(x<0 && z>=1 && z<7)session.World.SetBlock(new(gx+x,gy+4,gz+z),GameData.BGlass.Id);
+                }
+                foreach(var x in new[]{-4,-1})foreach(var z in new[]{1,6})for(int y=1;y<4;y++)
+                    session.World.SetBlock(new(gx+x,gy+y,gz+z),GameData.BLog.Id);
+            }
+            if (args.Contains("--shot-torches")) {
+                for (int x=-5;x<=5;x++) for (int z=-5;z<=5;z++)
+                    session.World.SetBlock(new Vec3i(x,84,z),GameData.BStone.Id);
+                for (int x=-4;x<=4;x++) for (int y=85;y<=88;y++)
+                    session.World.SetBlock(new Vec3i(x,y,3),GameData.BStone.Id);
+                session.World.PlacePlacedBlock(new Vec3i(-1,85,0),GameData.BTorch,0);
+                session.World.PlacePlacedBlock(new Vec3i(1,86,2),GameData.BTorch,3);
             }
         }
 

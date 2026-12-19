@@ -69,6 +69,9 @@ public sealed partial class Player {
         bool inLava = feetBlock.TypeId == GameData.BLava.Id || waistVoxel.TypeId == GameData.BLava.Id || eyeVoxel.TypeId == GameData.BLava.Id;
         bool inFire = world.Fire.Burning.ContainsKey(feetCell) || world.Fire.Campfires.Contains(feetCell);
 
+        bool rainedOn = world.RainReaches(new Vec3i(feetCell.X, (int)MathF.Floor(Position.Y), feetCell.Z), session.Weather);
+        if (rainedOn && !inFire && !inLava) FireTicks = Math.Max(0,FireTicks - 2.5f*dt);
+
         if (inFire && !inWater && session.GameMode != GameMode.Creative) {
             FireTicks = MathF.Max(FireTicks, 5.0f);
         }
@@ -190,8 +193,12 @@ public sealed partial class Player {
             var groundCell = new Vec3i(feetCell.X, feetCell.Y - 1, feetCell.Z);
             var groundBlock = world.GetVoxel(groundCell);
             ushort landBlockId = groundBlock.TypeId != 0 ? groundBlock.TypeId : feetBlock.TypeId;
-            world.SpawnBlockDust(Position - new Vector3(0f, HalfExtents.Y, 0f), landBlockId, 6);
-            world.SpawnDust(Position - new Vector3(0f, HalfExtents.Y, 0f), 3);
+            if (rainedOn) world.SpawnSplash(Position - new Vector3(0,HalfExtents.Y-.06f,0), 4);
+            else {
+                world.SpawnBlockDust(Position - new Vector3(0f, HalfExtents.Y, 0f), landBlockId, 6);
+                world.SpawnDust(Position - new Vector3(0f, HalfExtents.Y, 0f), 3);
+            }
+            Hands.Land(HighestYInAir - Position.Y);
 
             // Вытаптывание грядки ТОЛЬКО при падении с высоты > 1.2м (обычная ходьба, бег и присед безопасны)
             float landFallDist = HighestYInAir - Position.Y;
@@ -226,7 +233,8 @@ public sealed partial class Player {
                 var groundBlock = world.GetVoxel(new Vec3i(feetCell.X, feetCell.Y - 1, feetCell.Z));
                 ushort stepBlockId = groundBlock.TypeId != 0 ? groundBlock.TypeId : feetBlock.TypeId;
                 SoundSystem.PlayStep(stepBlockId);
-                if (IsSprinting) {
+                if (rainedOn && IsSprinting) world.SpawnSplash(Position-new Vector3(0,HalfExtents.Y-.06f,0),2);
+                else if (IsSprinting) {
                     world.SpawnDust(Position - new Vector3(0f, HalfExtents.Y, 0f), 2);
                     world.SpawnBlockDust(Position - new Vector3(0f, HalfExtents.Y, 0f), stepBlockId, 2);
                 }
